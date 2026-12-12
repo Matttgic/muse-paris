@@ -54,17 +54,18 @@ Opérateurs vérifiés en réel le 2026-12-12 :
 - `svenskaspel` (Svenska Spel) — tennis et football, JSON complet
 - `rsiusnj` (BetRivers NJ) — jusqu'à ~800 marchés sur un match NFL
 
-**PMU Play** : le slug opérateur Kambi et son `client_id` ne sont pas
-publiés. À relever en observant le trafic public de pmu.fr (page de
-cotes football, visiteur non connecté), puis à ajouter dans
-`muse_paris/collecte/kambi.py` (`OPERATEURS`). C'est la première cote FR
-« maison » collectable sans clé dès le slug connu.
+**PMU Play** : slug relevé le 2026-12-12 par recoupement entre la page
+publique pmu.fr/sport et l'API (événement 1027973790 Brest–Troyes, cotes
+1,71 / 3,55 / 4,00 identiques des deux côtés) : **`pmusportsfr`** sur
+`eu1.offering-api.kambicdn.com`, `lang=fr_FR&market=FR`, sans
+client_id. Ajouté dans `OPERATEURS` : première cote FR « maison »
+collectable sans clé.
 
 ## 2. Bookmakers français
 
 | Bookmaker | Fournisseur | Endpoint public keyless | Verdict |
 |---|---|---|---|
-| PMU Play (sport) | Kambi Turnkey (2026) | kambicdn offering v2018, slug à relever | **Utilisable** dès le slug relevé |
+| PMU Play (sport) | Kambi Turnkey (2026) | kambicdn offering v2018, slug `pmusportsfr` vérifié | **Utilisable** |
 | Unibet FR | FDJ United/Kindred ; le `.fr` semble sur KSP (propriétaire), pas Kambi (les Unibet SE/NL/DK sont Kambi) | Pas de kambicdn confirmé pour le `.fr` ; API affiliés avec clé partenaire | **Fragile** — traiter comme fermé sauf preuve contraire |
 | Winamax | Propriétaire ; données/IDs Sportradar | Aucune API publique, jetons de session, anti-bot | **Écarté** en keyless propre |
 | Betclic | Propriétaire (Betclic Everest) ; données Sportradar/IMG | Aucune API publique documentée | **Écarté** en keyless |

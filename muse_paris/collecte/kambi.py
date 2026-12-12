@@ -30,9 +30,10 @@ OPERATEURS = {
     "svenskaspel": {"hote": HOTE_ALT, "lang": "sv_SE", "market": "SE",
                     "client_id": "200", "channel_id": "1"},
     "rsiusnj": {"hote": HOTE, "lang": "en_US", "market": "US"},
-    # PMU Play (Kambi Turnkey FR) : slug à relever sur pmu.fr (voir
-    # docs/FOURNISSEURS_COTES.md §3) puis ajouter ici avec lang fr_FR,
-    # market FR. Ne pas deviner : un slug faux renvoie une erreur.
+    # PMU Play (Kambi Turnkey FR) : slug relevé le 2026-12-12 par
+    # recoupement page publique pmu.fr / API (événement 1027973790,
+    # cotes identiques). client_id/channel_id inutiles.
+    "pmusportsfr": {"hote": HOTE_ALT, "lang": "fr_FR", "market": "FR"},
 }
 
 
