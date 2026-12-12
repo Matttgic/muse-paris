@@ -59,8 +59,57 @@ def parser_programme(payload: dict) -> list[dict]:
                 "partants": c.get("nombreDeclaresPartants"),
                 "statut": c.get("statut"),
                 "rapports_definitifs": bool(c.get("rapportsDefinitifsDisponibles")),
+                "discipline": c.get("discipline"),
+                "pays": (reunion.get("pays") or {}).get("code"),
+                "hippodrome": (reunion.get("hippodrome") or {}).get("libelleCourt"),
             })
     return courses
+
+
+def extraire_participants(payload: dict) -> list[dict]:
+    """Features pré-course par cheval partant (pour le modèle turf S3).
+
+    Champs réellement exposés par l'API (vérifié le 2026-12-12 sur
+    Vincennes R1 et une réunion étrangère) : musique, âge, sexe,
+    nombreCourses/Victoires/Places, gainsParticipant (centimes),
+    œillères, déferré, driver/entraîneur + driverChange, placeCorde
+    (galop), handicapPoids, indicateurInedit. Absents : terrain,
+    état de piste, poids porté galop détaillé, historique course par
+    course — le modèle fait avec (voir modele_turf.py).
+    """
+    out = []
+    for p in (payload or {}).get("participants") or []:
+        if p.get("statut") not in (None, "PARTANT"):
+            continue
+        gains = p.get("gainsParticipant") or {}
+        direct = p.get("dernierRapportDirect") or {}
+        out.append({
+            "num": p.get("numPmu"),
+            "nom": p.get("nom"),
+            "age": p.get("age"),
+            "sexe": p.get("sexe"),
+            "musique": p.get("musique"),
+            "courses": p.get("nombreCourses"),
+            "victoires": p.get("nombreVictoires"),
+            "places": p.get("nombrePlaces"),
+            "places2": p.get("nombrePlacesSecond"),
+            "places3": p.get("nombrePlacesTroisieme"),
+            "gains_carriere": gains.get("gainsCarriere"),
+            "gains_annee": gains.get("gainsAnneeEnCours"),
+            "gains_annee_prec": gains.get("gainsAnneePrecedente"),
+            "oeilleres": p.get("oeilleres"),
+            "deferre": p.get("deferre"),
+            "driver": p.get("driver"),
+            "driver_change": bool(p.get("driverChange")),
+            "entraineur": p.get("entraineur"),
+            "place_corde": p.get("placeCorde"),
+            "handicap_poids": p.get("handicapPoids"),
+            "handicap_distance": p.get("handicapDistance"),
+            "inedit": bool(p.get("indicateurInedit")),
+            "rapport": direct.get("rapport"),
+            "rapport_le": _epoch_iso(direct.get("dateRapport")),
+        })
+    return out
 
 
 def parser_participants(payload: dict, jour: date | None, reunion: int, course: int,
@@ -166,11 +215,26 @@ def parser_rapports_definitifs(payload, jour: date | None, reunion: int, course:
     return releves
 
 
-def collecter_prochaine(jour: date | None = None, ouvrir=None,
-                        maintenant: datetime | None = None) -> list[Releve]:
-    """Rapports probables de la prochaine course non partie (participants
-    + citations). C'est la collecte utile pour S3 : des instantanés
-    avant départ, pas une course déjà courue."""
+def parser_arrivee(payload: dict) -> dict[int, int]:
+    """Ordre d'arrivée officiel {numPmu: place} depuis un payload participants
+    d'une course terminée (``ordreArrivee``, vérifié le 2026-12-12)."""
+    out: dict[int, int] = {}
+    for p in (payload or {}).get("participants") or []:
+        place = p.get("ordreArrivee")
+        if isinstance(place, int) and place > 0 and p.get("numPmu") is not None:
+            out[int(p["numPmu"])] = place
+    return out
+
+
+def collecter_prochaine_detaille(jour: date | None = None, ouvrir=None,
+                                 maintenant: datetime | None = None) -> dict:
+    """Prochaine course non partie : relevés + features + méta.
+
+    Rend {"releves": [...], "participants": [features...],
+    "course": {...}, "evenement_id": "..."}. Un seul appel
+    ``participants`` sert aux relevés ET aux features du modèle S3
+    (pas de double requête).
+    """
     maintenant = maintenant or datetime.now(timezone.utc)
     programme = get_json(url_programme(jour), delai_min_s=DELAI_MIN_S, ouvrir=ouvrir)
     courses = parser_programme(programme)
@@ -180,16 +244,53 @@ def collecter_prochaine(jour: date | None = None, ouvrir=None,
         raise CollecteError("PMU : aucune course à venir aujourd'hui")
     cible = min(futures, key=lambda c: c["depart"])
     rels: list[Releve] = []
-    for suffixe, parseur in (("/participants", parser_participants),
-                             ("/citations", parser_citations)):
-        payload = get_json(url_course(jour, cible["reunion"], cible["course"], suffixe),
-                           delai_min_s=DELAI_MIN_S, ouvrir=ouvrir)
-        if isinstance(payload, dict):
-            rels += parseur(payload, jour, cible["reunion"], cible["course"],
-                            libelle=cible["libelle"], depart=cible["depart"])
+    participants: list[dict] = []
+    payload = get_json(url_course(jour, cible["reunion"], cible["course"], "/participants"),
+                       delai_min_s=DELAI_MIN_S, ouvrir=ouvrir)
+    if isinstance(payload, dict):
+        rels += parser_participants(payload, jour, cible["reunion"], cible["course"],
+                                    libelle=cible["libelle"], depart=cible["depart"])
+        participants = extraire_participants(payload)
+    payload_c = get_json(url_course(jour, cible["reunion"], cible["course"], "/citations"),
+                         delai_min_s=DELAI_MIN_S, ouvrir=ouvrir)
+    if isinstance(payload_c, dict):
+        rels += parser_citations(payload_c, jour, cible["reunion"], cible["course"],
+                                 libelle=cible["libelle"], depart=cible["depart"])
     if not rels:
         raise CollecteError("PMU : aucun rapport probable pour la prochaine course")
-    return rels
+    return {"releves": rels, "participants": participants, "course": cible,
+            "evenement_id": f"{_date_pmu(jour)}-R{cible['reunion']}C{cible['course']}"}
+
+
+def collecter_prochaine(jour: date | None = None, ouvrir=None,
+                        maintenant: datetime | None = None) -> list[Releve]:
+    """Rapports probables de la prochaine course non partie (participants
+    + citations). C'est la collecte utile pour S3 : des instantanés
+    avant départ, pas une course déjà courue."""
+    return collecter_prochaine_detaille(jour, ouvrir=ouvrir,
+                                        maintenant=maintenant)["releves"]
+
+
+def collecter_resultat_course(jour: date | None, reunion: int, course: int,
+                              ouvrir=None) -> dict:
+    """Résultat officiel d'une course : arrivée + rapports définitifs.
+
+    Rend {"arrivee": {num: place}, "definitifs": [Releve...]}.
+    Lève CollecteError si l'arrivée n'est pas encore publiée.
+    """
+    payload = get_json(url_course(jour, reunion, course, "/participants"),
+                       delai_min_s=DELAI_MIN_S, ouvrir=ouvrir)
+    arrivee = parser_arrivee(payload) if isinstance(payload, dict) else {}
+    if not arrivee:
+        raise CollecteError("PMU : arrivée non publiée pour cette course")
+    definitifs: list[Releve] = []
+    try:
+        payload_r = get_json(url_course(jour, reunion, course, "/rapports-definitifs"),
+                             delai_min_s=DELAI_MIN_S, ouvrir=ouvrir)
+        definitifs = parser_rapports_definitifs(payload_r, jour, reunion, course)
+    except CollecteError:
+        pass        # l'arrivée suffit pour gagne/perdu ; le dividende est un bonus
+    return {"arrivee": arrivee, "definitifs": definitifs}
 
 
 def collecter(jour: date | None = None, reunion: int = 1, course: int = 1,

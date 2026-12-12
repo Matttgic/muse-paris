@@ -58,10 +58,15 @@ partie du mouvement.
 **Mécanisme.** L'argent informé arrive d'abord chez le sharp ; les
 books récréatifs ajustent avec latence et par paliers.
 
-**Données.** Relevés Pinnacle horodatés à 5-15 min (archive maison),
-cotes FR au même instant. Limite honnête : avec un délai source de 30 s
-et un relevé à 15 min, on ne capte que les mouvements lents ; les steams
-de quelques secondes sont hors de portée du gratuit.
+**Données.** Relevés de référence horodatés à 5-15 min (archive
+maison : Pinnacle guest prioritaire, Polymarket en repli), cotes FR
+au même instant. Détection implémentée en v0.4 (`steam.py`) :
+mouvement entre deux instantanés consécutifs (fenêtre ≤ 60 min), cote
+du book prise **avant ou à** l'instant du mouvement (pas de fuite du
+futur), déduplication par instant de mouvement. Limite honnête : avec
+un polling à 15 min et un cache Pinnacle de ~15 min, on ne capte que
+les mouvements lents ; les steams de quelques secondes sont hors de
+portée du gratuit (voir CRITIQUE.md §C10).
 
 **Règle.** Référence en chute ≥ 4 % entre deux relevés ET EV du book FR
 > 0 vs nouvelle probabilité juste.
@@ -90,15 +95,39 @@ Conséquence : commencer par le Simple Gagnant/Placé (prélèvement le
 plus bas), pas par les combinés.
 
 **Données.** Partants, rapports probables et rapports définitifs PMU.fr
-(archive maison relevée avant départ), résultats officiels, agrégats
-Turfin Data pour les statistiques de référence.
+(archive maison relevée avant départ), résultats officiels. Modèle
+implémenté en v0.4 (`modele_turf.py`) : score de forme depuis la
+musique (places récentes pondérées), taux de victoire/place lissés,
+gains par course, âge, œillères, changement de driver, corde,
+handicap poids — features standardisées dans la course, softmax, puis
+mélange log-linéaire avec le pool déviggé (alpha = 0,7 pré-enregistré,
+beta calibré). Features absentes de l'API : terrain, état de piste,
+historique détaillé — le modèle fait sans, et sa calibration hors
+échantillon dira s'il vaut mieux que le pool seul.
 
-**Règle.** Prendre si EV ≥ 10 % vs probabilité du modèle au rapport
-probable T-2 (marge de sécurité pour l'argent tardif, qui déplace les
-pools dans les dernières minutes). Simple Gagnant/Placé uniquement au
-départ. Mises paper plates d'abord (le Kelly turf attendra un modèle
-calibré). Filtrer les petits pools : sa propre mise y déplace le
-rapport.
+**Règle.** Prendre si EV ∈ [10 %, 100 %] vs probabilité du modèle au
+rapport probable T-2 (marge de sécurité pour l'argent tardif, qui
+déplace les pools dans les dernières minutes ; plafond 100 % : au-delà,
+c'est le modèle qui se trompe). Simple Gagnant uniquement au départ
+(le Placé n'est pas journalisé en v0.4). Mises paper plates d'abord
+(le Kelly turf attendra un modèle calibré). Garde-fous : pool SG
+≥ 10 000 € (sa propre mise déplace les petits rapports), musique
+présente pour le cheval pris.
+
+**Calibration initiale (2026-12-12, avant tout comptage).** Jeu de
+130 courses terminées exploitables (9–12 déc. 2026, ≥ 6 partants,
+arrivée officielle), compteurs post-course corrigés (anti-fuite, voir
+CRITIQUE.md §C11), split temporel train (98 courses, 9–11 déc.) /
+test (32 courses, 12 déc.). Poids appris par logit conditionnel
+(L2 = 0,05), beta = 3,0, alpha = 0,7 choisis sur le train.
+Hors échantillon (test) : log-loss du mélange **1,398** vs pool seul
+**1,549** vs uniforme 2,359 ; modèle seul 1,978 (le pool reste
+meilleur seul : le modèle n'apporte qu'en mélange). Simulation
+descriptive au rapport final (borne optimiste, pas T-2) : ROI +23 %
+sur 116 paris test, +143 % sur le train — l'écart train/test signale
+un sur-ajustement réel ; ces chiffres ne valident rien, ils disent
+seulement que le modèle mérite sa phase paper. Test petit (32
+courses) : à reconfirmer sur les données paper avant tout verdict.
 
 **Validation.** Critère principal : **dérive des pools** — rétention de
 l'avantage entre rapport à T-2 et rapport final ≥ 50 %, mesurée sur

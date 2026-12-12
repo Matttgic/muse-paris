@@ -29,12 +29,17 @@ muse_paris/
   strategies.py  signaux S1-S4 (fonctions pures, seuils explicites)
   backtest.py    rejeu de journal + Monte Carlo de bankroll
   collecte/      adaptateurs gratuits SANS CLÉ : Kambi (offering v2018,
-                 slug PMU pmusportsfr, multi-ligues + détail par événement),
+                 slug PMU pmusportsfr, multi-ligues + détail + scores live),
+                 Pinnacle (API guest Arcadia, référence sharp),
                  Polymarket (Gamma), PMU turf (turfinfo)
-  correspondance.py  appariement des événements Kambi ↔ Polymarket
+  correspondance.py  appariement des événements entre sources
   cycle.py       cycle paper en un passage (collecte -> signaux -> journal)
+  steam.py       S2 : mouvements de la référence sur l'archive
+  modele_turf.py S3 : modèle probabiliste turf (musique, gains, forme)
   turf.py        S3 : dérive des pools PMU, rétention de l'avantage
+  resultats.py   résultats (scores live, résolution Polymarket, arrivées PMU)
   rapport.py     verdicts mécaniques vs critères pré-enregistrés
+  lanceur.py     collecte continue répétée — prêt mais INACTIF
 tests/           tests pytest (stdlib + pytest uniquement)
 docs/
   STRATEGIES.md          4 stratégies, critères de validation/abandon
@@ -42,6 +47,7 @@ docs/
   FOURNISSEURS_COTES.md  qui fournit les cotes à qui, endpoints publics
   COLLECTE.md            lancer la collecte, cadences, quotas, dépannage
   ETAT_DE_LART.md        ce qui marche, ce qui est du bruit, sources
+  CRITIQUE.md            auto-critique systématique (rituel challenge)
 PROMPT_EXPERT_IA.md      prompt d'expert IA paris sportifs
 PROMPT_EQUIPE_DEV.md     prompt d'équipe de dev (rôles, workflow)
 demo.py                  chaîne complète sur données synthétiques
@@ -53,8 +59,11 @@ demo.py                  chaîne complète sur données synthétiques
 python -m pytest tests -q     # la suite de tests
 python demo.py                # démo bout en bout (données fictives)
 python -m muse_paris.collecte tout   # relevé réel sans clé (Kambi, Polymarket, PMU)
-python -m muse_paris.cycle --une-fois   # un passage paper complet
-python -m muse_paris.rapport            # verdicts vs critères pré-enregistrés
+python -m muse_paris.cycle --une-fois   # un passage paper complet (S1-S4, clôtures, résultats)
+python -m muse_paris.resultats          # rattacher les résultats au journal
+python -m muse_paris.rapport --archive data/releves.jsonl   # verdicts + rétention S3
+python -m muse_paris.lanceur --une-fois # tester le lanceur de collecte continue
+python -m muse_paris.lanceur            # collecte continue (décision de Matt)
 ```
 
 Python ≥ 3.11. Aucune dépendance d'exécution ; pytest pour les tests.
@@ -78,18 +87,36 @@ Python ≥ 3.11. Aucune dépendance d'exécution ; pytest pour les tests.
 5. Aucun secret dans le dépôt ; les clés API vivent dans
    l'environnement.
 6. Les seuils modifiés relancent le compteur de validation.
+7. Tout ajout passe la passe « challenge » de docs/CRITIQUE.md avant
+   d'être considéré terminé : qu'est-ce qui pourrait rendre ce
+   résultat faux, quel test le prouverait, l'ai-je fait ?
 
 ## État
 
-v0.3 — chaîne paper complète et testée en réel : collecte sans clé
-(Kambi PMU multi-ligues, Polymarket, PMU turf), correspondance des
-événements entre sources, profondeur marchés Kambi sur les appariés,
-signaux S1/S4 journalisés (prises et rejets), capture des clôtures,
-mesure de dérive des pools turf (S3), rapport de validation mécanique.
-La référence de probabilité est Polymarket (marché public), pas
-Pinnacle : limite assumée, documentée dans cycle.py.
+v0.4 — toutes les pièces de mesure sont construites et testées :
+
+- **Référence sharp Pinnacle** sans clé (API guest Arcadia, devig
+  Shin), prioritaire sur Polymarket (repli) ; réserve CGU documentée
+  dans docs/FOURNISSEURS_COTES.md.
+- **Modèle turf S3** (musique, taux de victoire/place, gains, âge,
+  œillères, corde…) mélangé au pool, calibré sur courses réelles
+  terminées avec correction anti-fuite ; signal branché dans le cycle.
+- **S2 steam** détecté sur l'archive (mouvements de la référence,
+  book en retard), dédupliqué entre passages.
+- **Résultats** rattachés au journal (scores live Kambi capturés en
+  archive, résolution Polymarket, arrivées PMU officielles).
+- **CLV mesurée contre la clôture de la référence** (et plus seulement
+  celle du book) ; déduplication des détections entre passages ;
+  clôtures sur marchés complets uniquement ; bankroll paper dynamique.
+- **Lanceur de collecte continue** prêt (verrou, arrêt propre, log
+  JSONL) mais **inactif**.
+- **Auto-critique systématique** : docs/CRITIQUE.md attaque chaque
+  pièce (biais, fuites, seuils) ; les défauts réels trouvés sont
+  corrigés dans le code avec tests de non-régression. Le rituel
+  « challenge » est permanent (PROMPT_EQUIPE_DEV.md).
 
 **En attente du go de Matt** : le lancement de la collecte continue
-(cycles répétés qui constituent l'archive et le journal paper). Sans
-elle, les compteurs de validation (n ≥ 150, 30 jours actifs) ne
-démarrent pas. Aucun pari réel n'est possible depuis ce code.
+(`python -m muse_paris.lanceur`). Sans elle, les compteurs de
+validation (n ≥ 150, 30 jours actifs, rétention S3 à 500 paris) ne
+démarrent pas : c'est le temps de mesure, pas du code manquant.
+Aucun pari réel n'est possible depuis ce code.

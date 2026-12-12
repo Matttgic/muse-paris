@@ -89,14 +89,43 @@ tenables ; au mieux des références manuelles ponctuelles.
 - Rôle : probabilité marché indépendante ; liquidité très variable, à
   journaliser avec le prix. Vérifié en réel : 348 relevés sport en un appel.
 
-### Pinnacle
-Pas de flux public officiel gratuit et stable comparable à Kambi/
-Polymarket. Les voies connues passent par des agrégateurs à clé gratuite
-(PinnFeed Free : délai 30 s, 1 000 requêtes/jour — insuffisant pour
-mesurer un âge prix < 60 s) : **repli documenté dans
-SOURCES_GRATUITES.md, pas la voie principale**. En attendant, la
-référence « sharp » du projet est Polymarket + la clôture Kambi elle-même
-(la CLV vs clôture du même marché reste mesurable).
+### Pinnacle — API « guest » Arcadia (intégrée en v0.4)
+
+Le site grand public pinnacle.com lit ses cotes sur une API JSON
+« guest » servie à tout visiteur, sans authentification. Vérifié en
+réel le 2026-12-12 (collecteur `collecte/pinnacle.py`, fixtures dans
+`tests/fixtures/pinnacle_*.json`) :
+
+| Élément | Valeur |
+|---|---|
+| Base | `https://guest.api.arcadia.pinnacle.com/0.1` |
+| Auth | Aucune (la `X-API-Key` publique du front est inutile : réponse identique avec/sans, vérifié) |
+| Endpoints | `/sports`, `/sports/{id}/leagues`, `/leagues/{id}/matchups`, `/leagues/{id}/markets/straight`, `/matchups/{id}`, `/matchups/{id}/markets/related/straight` |
+| Prix | Américains entiers (convertis en décimales par l'adaptateur), `designation` home/away/draw/over/under, `period`, `key`, `version` monotone |
+| Horodatage prix | **Aucun** (`version` seulement) ; cache Cloudflare `max-age≈905`, `Age` observé 0–813 s → prix vieux de 0 à ~15 min |
+| Ligues de départ | Ligue 1 (2036), Premier League (1980), La Liga (2196), Bundesliga (1842), Serie A (2436), Champions League (2627), NBA (487) ; tennis par découverte (ids éphémères) |
+| Cadence | 15 min/ligue (alignée cache) ; 60 s par matchup apparié en T−30 → départ pour la clôture |
+
+Voies écartées après test : `api.arcadia.pinnacle.com` (API connectée,
+401 sans jeton), anciens hôtes `guest.api.pinnacle.com` (morts),
+agrégateurs à clé gratuite type PinnFeed (hors périmètre « sans clé »,
+et délai 30 s insuffisant pour un âge < 60 s).
+
+**Réserve CGU (importante)** : les conditions Pinnacle (v3.5,
+2026-04-15) interdisent explicitement l'accès automatisé aux cotes, y
+compris via une API publique, sauf accord écrit. La voie est
+techniquement propre (aucun contournement, aucune impersonation,
+cadences polies, arrêt net sur 403/429, aucune redistribution) mais
+contractuellement grise pour un usage automatisé sans autorisation —
+même statut de fait que Kambi/PMU dans ce projet. La voie 100 % propre
+serait une demande d'accès recherche à `api@pinnacle.com` (l'API
+officielle est sur dossier depuis le 2025-07-23). Décision d'usage
+continu : à Matt. Le cycle peut tourner sans Pinnacle
+(`--sans-pinnacle`, repli Polymarket).
+
+Rôle projet : référence sharp prioritaire de S1/S2/S4 (devig Shin sur
+le 1X2 complet — supérieur aux 3 binaires Polymarket reconstruits) ;
+Polymarket reste le repli et le terme de comparaison des CLV.
 
 ### Exchanges (Betfair, Matchbook, Smarkets)
 API publiques limitées sans compte ; pas de collecteur en v0.2. À
@@ -136,8 +165,15 @@ COLLECTE.md. Vérifié en réel le 2026-12-12 (programme + participants R1C1).
 |---|---|---|
 | Kambi offering v2018 (générique) | Cotes book + clôtures par polling | **Utilisable** (collecteur en place) |
 | Kambi PMU Play | Première cote FR maison | **Utilisable** dès le slug relevé |
-| Polymarket Gamma/CLOB | Référence marché | **Utilisable** (collecteur en place) |
-| PMU turfinfo | S3 : probables, enjeux, définitifs | **Utilisable** (collecteur en place) |
+| Polymarket Gamma/CLOB | Référence marché (repli) | **Utilisable** (collecteur en place) |
+| Pinnacle guest Arcadia | Référence sharp prioritaire S1/S2/S4 | **Utilisable techniquement** (collecteur en place) ; réserve CGU documentée ci-dessus |
+| PMU turfinfo | S3 : probables, enjeux, définitifs, arrivées | **Utilisable** (collecteur en place) |
 | Winamax, Betclic, NetBet, Betsson, OlyBet | — | **Écartés** en keyless |
 | Unibet FR, Vbet | — | **Fragiles** |
-| PinnFeed Free / The Odds API | Référence Pinnacle différée | **Repli** (clé gratuite, pas la voie principale) |
+| PinnFeed Free / The Odds API | — | **Écartés** (sources à clé, hors périmètre) |
+
+Résultats sportifs (vérifié le 2026-12-12) : Kambi expose le score
+live dans `liveData.score` du listView, mais l'événement disparaît
+après la fin (`betoffer/event` → 404) — le score final se capture
+pendant le match ou se récupère via la résolution Polymarket
+(marchés fermés, prix 1/0). Voir `resultats.py`.

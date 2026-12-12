@@ -72,6 +72,13 @@ def parser_liste(payload: dict, operateur: str, releve_le: str | None = None) ->
         ev = entree.get("event") or {}
         if not ev.get("id"):
             continue
+        # Score live (listView uniquement) : c'est la seule source de
+        # résultat Kambi — l'événement disparaît (404) après la fin,
+        # donc le score final se capture pendant le match (voir
+        # resultats.py). Vérifié le 2026-12-12 : liveData.score.
+        live = entree.get("liveData") or {}
+        score = live.get("score") or {}
+        horloge = live.get("matchClock") or {}
         for offre in entree.get("betOffers") or []:
             marche = _marche_nom(offre)
             for oc in offre.get("outcomes") or []:
@@ -93,7 +100,10 @@ def parser_liste(payload: dict, operateur: str, releve_le: str | None = None) ->
                     releve_le=releve_le,
                     extra={"betOfferId": offre.get("id"), "outcomeId": oc.get("id"),
                            "sport": ev.get("sport"), "type": oc.get("type"),
-                           "etat_evenement": ev.get("state")},
+                           "etat_evenement": ev.get("state"),
+                           "score_dom": score.get("home"), "score_ext": score.get("away"),
+                           "periode": horloge.get("periodId"),
+                           "minute": horloge.get("minute")},
                 ))
     return releves
 

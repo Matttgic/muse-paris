@@ -47,8 +47,14 @@ def _jours_actifs(dets: list[Detection]) -> int:
 
 
 def verdict_clv(clvs: list[float], jours: int, n_min: int, jours_min: int,
-                ic_bas_min: float) -> str:
-    """Verdict mécanique S1/S2 : validée / abandonnée / en cours."""
+                ic_bas_min: float, n_prises: int | None = None) -> str:
+    """Verdict mécanique S1/S2 : validée / abandonnée / en cours.
+
+    Le critère de volume porte sur les paris PRIS, pas sur les CLV
+    disponibles : une archive à trous (clôtures manquées) ne doit pas
+    faire « abandonner » une stratégie pour défaut de mesure
+    (critique §C5 de docs/CRITIQUE.md).
+    """
     b = bilan_clv(clvs)
     n = b["n"]
     if n >= n_min and jours >= jours_min:
@@ -57,7 +63,8 @@ def verdict_clv(clvs: list[float], jours: int, n_min: int, jours_min: int,
         if b["moyenne"] <= 0 and b["ic95_haut"] < 0.005:
             return "abandonnée"
         return "en cours (n atteint, CLV indécise)"
-    if jours >= jours_min and n < jours:
+    volume = n_prises if n_prises is not None else n
+    if jours >= jours_min and volume < jours:
         return "abandonnée (volume < 1 pari/jour actif)"
     return "en cours"
 
@@ -74,22 +81,55 @@ def _ic_difference(a: list[float], b: list[float]) -> tuple[float, float, float]
     return diff, diff - 1.96 * se, diff + 1.96 * se
 
 
-def analyser(detections: list[Detection]) -> dict[str, dict]:
-    """Bilan par stratégie : volume, CLV, ROI descriptif, verdict."""
+def retention_s3(detections: list[Detection], archive: list) -> dict:
+    """Rétention médiane de l'avantage S3 (T-2 -> rapport final).
+
+    Pour chaque prise S3 : EV à la détection (p_modèle × rapport pris)
+    vs EV au rapport final (dernier relevé avant départ, turf.py).
+    Critère pré-enregistré : rétention médiane >= 50 % à n >= 500.
+    """
+    from .turf import instantanes, retention
+
+    snaps = {(s.course, s.selection): s for s in instantanes(archive)}
+    valeurs = []
+    for d in detections:
+        if d.strategie != "S3" or not d.prise:
+            continue
+        course = d.evenement.split(":", 1)[-1]
+        snap = snaps.get((course, d.selection))
+        if snap is None or not snap.rapport_final:
+            continue
+        r = retention(d.p_reference, d.cote_prise, snap.rapport_final)
+        if r is not None:
+            valeurs.append(r)
+    if not valeurs:
+        return {"n": 0, "retention_mediane": None}
+    return {"n": len(valeurs),
+            "retention_mediane": round(statistics.median(valeurs), 4)}
+
+
+def analyser(detections: list[Detection], archive: list | None = None) -> dict[str, dict]:
+    """Bilan par stratégie : volume, CLV, ROI descriptif, verdict.
+
+    ``archive`` (relevés) permet le verdict rétention de S3 ; sans
+    elle, S3 reste « en cours » quel que soit le volume.
+    """
     strategies = sorted({d.strategie for d in detections})
     out: dict[str, dict] = {}
     for s in strategies:
         dets = [d for d in detections if d.strategie == s]
         prises = [d for d in dets if d.prise]
-        clvs = [d.clv for d in prises if d.clv is not None]
+        # CLV principale = clôture de la référence sharp quand elle est
+        # capturée, sinon clôture du book (signalée dans le bilan).
+        clvs = [d.clv_principale for d in prises if d.clv_principale is not None]
         jours = _jours_actifs(prises)
         profits = [d.profit_paper for d in prises if d.profit_paper is not None]
         mises = sum(d.mise_paper for d in prises if d.profit_paper is not None)
         crit = CRITERES.get(s, {"n_min": 150, "jours_min": 30, "ic_bas_min": -0.005})
         if s == "S4":
-            complement = [d.clv for d in detections
+            complement = [d.clv_principale for d in detections
                           if d.strategie == "S1" and d.prise and d.cote_prise > 2.20
-                          and d.clv is not None]
+                          and d.clv_principale is not None]
             ic = _ic_difference(clvs, complement)
             if len(clvs) >= 150 and len(complement) >= 150 and ic is not None:
                 verdict = "validée" if ic[1] > 0 else "abandonnée"
@@ -97,17 +137,31 @@ def analyser(detections: list[Detection]) -> dict[str, dict]:
                 verdict = "en cours"
             detail_s4 = {"n_complement": len(complement), "ic_difference": ic}
         elif s == "S3":
-            verdict = ("en cours (verdict rétention : voir turf.py)"
-                       if len(prises) < crit["n_min"] else "à juger sur la rétention")
-            detail_s4 = {}
+            if archive is not None:
+                ret = retention_s3(detections, archive)
+                detail_s4 = {"retention": ret}
+                if ret["n"] >= crit["n_min"]:
+                    verdict = ("validée" if ret["retention_mediane"] >= 0.50
+                               else "abandonnée" if ret["retention_mediane"] < 0.30
+                               else "en cours (rétention indécise)")
+                else:
+                    verdict = "en cours"
+            else:
+                verdict = ("en cours (verdict rétention : fournir --archive)"
+                           if len(prises) < crit["n_min"] else "à juger sur la rétention")
+                detail_s4 = {}
         else:
             verdict = verdict_clv(clvs, jours, crit["n_min"], crit["jours_min"],
-                                  crit["ic_bas_min"])
+                                  crit["ic_bas_min"], n_prises=len(prises))
             detail_s4 = {}
         out[s] = {
             "detections": len(dets), "prises": len(prises),
             "rejetees": len(dets) - len(prises), "jours_actifs": jours,
             "clv": bilan_clv(clvs),
+            "clv_reference_n": sum(1 for d in prises if d.clv_reference is not None),
+            "clv_book_seul_n": sum(1 for d in prises
+                                   if d.clv_reference is None and d.clv is not None),
+            "references": sorted({d.reference_source for d in prises}),
             "roi_paper": (sum(profits) / mises) if mises > 0 else None,
             "profit_paper": round(sum(profits), 2) if profits else None,
             "verdict": verdict, **detail_s4,
@@ -141,6 +195,16 @@ def rendre_markdown(bilans: dict[str, dict], genere_le: str | None = None) -> st
             f"| **{b['verdict']}** |")
     lignes += ["", "* ROI paper descriptif uniquement (trop bruité pour valider).", ""]
     for s, b in sorted(bilans.items()):
+        if b.get("clv_book_seul_n"):
+            lignes.append(f"{s} : {b['clv_book_seul_n']} CLV mesurées contre la clôture "
+                          f"du book seul (référence non capturée) sur "
+                          f"{b['clv_reference_n'] + b['clv_book_seul_n']} — "
+                          "preuve plus faible, voir CRITIQUE.md §C1.")
+        if s == "S3" and b.get("retention"):
+            r = b["retention"]
+            lignes.append(f"S3 rétention de l'avantage (T-2 -> final) : "
+                          f"médiane {r['retention_mediane']} sur n={r['n']} "
+                          "(critère : >= 0,50 à n >= 500).")
         if s == "S4" and b.get("ic_difference"):
             diff, bas, haut = b["ic_difference"]
             lignes.append(f"S4 vs complément (cotes > 2,20, n={b['n_complement']}) : "
@@ -151,10 +215,20 @@ def rendre_markdown(bilans: dict[str, dict], genere_le: str | None = None) -> st
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Rapport de validation du journal paper")
     ap.add_argument("--journal", default="data/journal.jsonl")
+    ap.add_argument("--archive", default=None,
+                    help="archive de relevés (verdict rétention S3)")
     ap.add_argument("--sortie", default=None, help="fichier Markdown (défaut : stdout)")
     args = ap.parse_args(argv)
     journal = Journal(args.journal)
-    texte = rendre_markdown(analyser(journal.lire()),
+    archive = None
+    if args.archive:
+        import json as _json
+        from .collecte.base import Releve
+        p = Path(args.archive)
+        archive = [Releve(**_json.loads(l)) for l in
+                   p.read_text(encoding="utf-8").splitlines() if l.strip()] \
+            if p.exists() else []
+    texte = rendre_markdown(analyser(journal.lire(), archive),
                             genere_le=datetime.now().astimezone().isoformat(timespec="seconds"))
     if args.sortie:
         Path(args.sortie).write_text(texte, encoding="utf-8")

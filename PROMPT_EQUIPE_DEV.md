@@ -65,6 +65,29 @@ dans le dépôt, aucun capital réel sans validation pré-enregistrée.
 6. **Journal** : toute décision de mesure (lancement de phase, verdict)
    est consignée avec date et chiffres.
 
+## Rituel « challenge » (obligatoire, à chaque ajout)
+
+Aucune pièce n'est « terminée » avant sa passe d'auto-critique,
+consignée dans `docs/CRITIQUE.md`. L'auteur de la pièce joue le
+relecteur hostile contre son propre travail et répond par écrit :
+
+1. **Qu'est-ce qui pourrait rendre ce résultat faux ?** Hypothèses
+   fragiles, biais de mesure (look-ahead, survivorship, sélection des
+   événements appariés, liquidité de la référence, dérive des
+   endpoints non documentés), fuites d'information future, seuils
+   arbitraires, double comptage.
+2. **Quel test le prouverait ?** Écrire le test de non-régression qui
+   échouerait si le défaut existait — puis vérifier qu'il passe.
+3. **L'ai-je fait ?** Si le défaut est réel : correctif dans le code
+   (pas seulement de la documentation) + test. Si le risque est
+   accepté : l'écrire, avec sa gravité et pourquoi on vit avec.
+
+La passe se termine par une ligne dans le « Journal des passes » de
+CRITIQUE.md (date, portée, critiques majeures, correctifs). Un ajout
+sans passe challenge est un ajout inachevé, même si les tests sont
+verts : les tests prouvent que le code fait ce qu'on croit, la passe
+challenge demande si ce qu'on croit est vrai.
+
 ## Standards
 
 - Python ≥ 3.11, stdlib + pytest. Pas de dépendance payante, pas de

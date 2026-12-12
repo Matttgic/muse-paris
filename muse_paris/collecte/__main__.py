@@ -21,7 +21,7 @@ from .http import CollecteError
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Collecte de cotes gratuites sans clé")
-    ap.add_argument("source", choices=["kambi", "polymarket", "pmu", "tout"])
+    ap.add_argument("source", choices=["kambi", "pinnacle", "polymarket", "pmu", "tout"])
     ap.add_argument("--operateur", default="pmusportsfr", help="slug Kambi")
     ap.add_argument("--chemin", default=None,
                     help="chemin listView Kambi unique (sport/région/ligue/participants) ; "
@@ -29,7 +29,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--archive", default="data/releves.jsonl")
     args = ap.parse_args(argv)
 
-    sources = ["kambi", "polymarket", "pmu"] if args.source == "tout" else [args.source]
+    sources = (["kambi", "pinnacle", "polymarket", "pmu"]
+               if args.source == "tout" else [args.source])
     total = 0
     for nom in sources:
         try:
@@ -37,6 +38,9 @@ def main(argv: list[str] | None = None) -> int:
                 from . import kambi
                 releves = (kambi.collecter(args.operateur, args.chemin) if args.chemin
                            else kambi.collecter_multi(args.operateur))
+            elif nom == "pinnacle":
+                from . import pinnacle
+                releves = pinnacle.collecter_multi(periodes=(0,))
             elif nom == "polymarket":
                 from . import polymarket
                 releves = polymarket.collecter()

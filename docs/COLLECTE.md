@@ -77,15 +77,42 @@ exclues.
 ## Cycle paper (un passage)
 
 ```bash
-python -m muse_paris.cycle --une-fois          # collecte + correspondance + S1/S4 + journal + clôtures
+python -m muse_paris.cycle --une-fois          # collecte + correspondance + S1-S4 + journal + clôtures + résultats
 python -m muse_paris.cycle --une-fois --sans-profondeur
-python -m muse_paris.rapport                   # verdicts vs critères pré-enregistrés
+python -m muse_paris.cycle --une-fois --sans-pinnacle   # repli Polymarket seul
+python -m muse_paris.resultats                 # rattacher les résultats (hors cycle)
+python -m muse_paris.rapport --archive data/releves.jsonl   # verdicts + rétention S3
 ```
 
-Le cycle apparie Kambi ↔ Polymarket (confiance ≥ 0,75, débuts à
-±30 min), appelle le détail Kambi (`betoffer/event`) pour les seuls
-événements appariés, journalise toutes les détections S1/S4 (prises et
-rejets motivés) et remplit les clôtures des événements commencés depuis
-l'archive. Durée d'un passage : ~2-3 minutes (délais polis inclus).
-La répétition des passages (collecte continue) n'est pas automatisée
-dans ce dépôt : c'est une décision d'exploitation séparée.
+Le cycle apparie Kambi ↔ référence (Pinnacle prioritaire, repli
+Polymarket ; confiance ≥ 0,75, débuts à ±30 min), appelle le détail
+Kambi (`betoffer/event`) pour les seuls événements appariés,
+journalise toutes les détections S1/S4, S3 (prochaine course turf) et
+S2 (steam sur l'archive) — prises et rejets motivés, sans doublons
+entre passages — remplit les clôtures (book et référence) des
+événements commencés, puis rattache les résultats. Durée d'un
+passage : ~3-5 minutes (délais polis inclus).
+
+## Collecte continue (prête, inactive)
+
+Le lanceur répète les passages ; **il ne démarre que sur lancement
+explicite de Matt** — rien ne l'active automatiquement.
+
+```bash
+python -m muse_paris.lanceur --une-fois        # tester le lanceur (1 passage)
+python -m muse_paris.lanceur                   # boucle, passage toutes les 15 min
+python -m muse_paris.lanceur --intervalle-min 30
+```
+
+- Arrêt propre : Ctrl-C ou SIGTERM (le passage en cours se termine).
+- Verrou `data/lanceur.lock` : un seul lanceur à la fois.
+- Résumés par passage dans `data/lanceur.log` (JSONL) ; 3 échecs
+  consécutifs d'une source = alerte dans le log (403/429 répété =
+  arrêt net et relecture de docs/CRITIQUE.md).
+- Cadence 15 min par défaut : alignée sur le cache Pinnacle (~15 min)
+  et suffisante pour la CLV pré-match ; les clôtures se capturent
+  depuis l'archive. Plus vite n'améliore pas la mesure.
+- Lancement durable (optionnel, à décider) : `nohup python -m
+  muse_paris.lanceur > data/lanceur.out 2>&1 &` ou une unité
+  systemd utilisateur avec `Restart=on-failure`. L'archive et le
+  journal vivent dans `data/` (hors git) : penser à les sauvegarder.

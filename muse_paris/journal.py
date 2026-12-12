@@ -37,11 +37,20 @@ class Detection:
     prise: bool = False                     # True si le pari paper est pris
     motif_rejet: str | None = None          # obligatoire si prise=False
     mise_paper: float = 0.0
+    # Référence ayant servi à la détection (v0.4) : la CLV n'a de sens
+    # que si l'on sait contre quel marché elle est mesurée.
+    reference_source: str = "polymarket"    # "pinnacle" | "polymarket" | "modele_turf"
+    evenement_reference: str | None = None  # evenement_id côté référence
     # Remplis après coup :
-    cotes_cloture: list[float] | None = None
+    cotes_cloture: list[float] | None = None        # clôture du book visé (Kambi/PMU)
     indice_cloture: int | None = None
     cloture_lue_le: str | None = None
+    # Clôture de la RÉFÉRENCE sharp (critère principal, voir CRITIQUE.md §C1) :
+    # probabilité juste de la sélection à la clôture de la référence.
+    p_cloture_reference: float | None = None
+    cloture_reference_lue_le: str | None = None
     resultat: str | None = None             # "gagne" | "perdu" | "rembourse"
+    resultat_le: str | None = None          # horodatage de rattachement du résultat
 
     def valider(self) -> None:
         if not self.prise and not self.motif_rejet:
@@ -57,11 +66,32 @@ class Detection:
 
     @property
     def clv(self) -> float | None:
-        """CLV vs clôture deviggée, None si la clôture n'est pas encore lue."""
+        """CLV vs clôture deviggée DU BOOK VISÉ (PMU/Kambi).
+
+        Mesure secondaire : battre la clôture du book récréatif ne prouve
+        pas un edge contre le marché sharp (voir docs/CRITIQUE.md §C1).
+        """
         if self.cotes_cloture is None or self.indice_cloture is None:
             return None
         from .clv import clv_ev
         return clv_ev(self.cote_prise, self.cotes_cloture, self.indice_cloture)
+
+    @property
+    def clv_reference(self) -> float | None:
+        """CLV vs clôture de la RÉFÉRENCE sharp : le critère principal.
+
+        p_cloture_reference * cote_prise - 1. None si la clôture de la
+        référence n'a pas été capturée (archive trop courte, événement
+        non apparié à la clôture).
+        """
+        if self.p_cloture_reference is None:
+            return None
+        return self.p_cloture_reference * self.cote_prise - 1.0
+
+    @property
+    def clv_principale(self) -> float | None:
+        """CLV de jugement : référence si disponible, sinon book (à signaler)."""
+        return self.clv_reference if self.clv_reference is not None else self.clv
 
     @property
     def profit_paper(self) -> float | None:
@@ -102,7 +132,7 @@ class Journal:
 
         dets = [d for d in self.lire() if strategie is None or d.strategie == strategie]
         prises = [d for d in dets if d.prise]
-        clvs = [d.clv for d in prises if d.clv is not None]
+        clvs = [d.clv_principale for d in prises if d.clv_principale is not None]
         profits = [d.profit_paper for d in prises if d.profit_paper is not None]
         mises = sum(d.mise_paper for d in prises if d.profit_paper is not None)
         return {
@@ -110,6 +140,9 @@ class Journal:
             "prises": len(prises),
             "rejetees": len(dets) - len(prises),
             "clv": bilan_clv(clvs),
+            "clv_reference_n": sum(1 for d in prises if d.clv_reference is not None),
+            "clv_book_n": sum(1 for d in prises
+                              if d.clv_reference is None and d.clv is not None),
             "profit_paper": round(sum(profits), 2) if profits else None,
             "roi_paper": (sum(profits) / mises) if mises > 0 else None,
         }

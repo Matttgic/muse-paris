@@ -71,17 +71,22 @@ def signal_longshot(cote_book: float, p_reference: float,
 
 
 def signal_turf_pool(rapport_estime: float, p_modele: float,
-                     ev_min: float = 0.10) -> Decision:
+                     ev_min: float = 0.10, ev_max: float = 1.0) -> Decision:
     """S3 — Turf : inefficience de pool PMU.
 
     ``rapport_estime`` : rapport probable du cheval (pool à T-2/T-1).
     ``p_modele`` : probabilité du modèle maison (forme, terrain, etc.).
     Seuil d'EV plus élevé que le sport : l'argent tardif dégrade le
-    rapport final, il faut une marge de sécurité.
+    rapport final, il faut une marge de sécurité. Plafond d'EV à
+    100 % : au-delà, c'est presque sûrement le modèle qui se trompe
+    (feature absente, course étrangère aux données pauvres), pas le
+    pool — même logique que le plafond S1 (critique §C18).
     """
     if rapport_estime <= 1.0:
         return Decision(False, "rapport estimé invalide")
     ev = p_modele * rapport_estime - 1.0
     if ev < ev_min:
         return Decision(False, f"EV {ev:.3f} < seuil {ev_min} (marge argent tardif)", ev)
+    if ev > ev_max:
+        return Decision(False, f"EV {ev:.3f} > plafond {ev_max} (modèle suspect)", ev)
     return Decision(True, None, ev)
