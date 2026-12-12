@@ -1,0 +1,67 @@
+# Collecte de cotes — mode d'emploi
+
+Collecte gratuite, sans clé, à basse fréquence. Les relevés alimentent
+l'archive `data/releves.jsonl` (une ligne JSON par cote observée), base
+de la correspondance des marchés puis du journal paper.
+
+## Lancer
+
+```bash
+python -m muse_paris.collecte kambi --operateur svenskaspel --chemin tennis/atp/all/all
+python -m muse_paris.collecte kambi --chemin football/all/all/all
+python -m muse_paris.collecte polymarket
+python -m muse_paris.collecte pmu            # R1C1 du jour par défaut
+python -m muse_paris.collecte tout           # les trois sources
+```
+
+Option `--archive` pour changer le fichier de sortie. Un échec de
+source est affiché et n'arrête pas les autres.
+
+## Cadences conseillées (quotas implicites)
+
+| Source | Cadence | Pourquoi |
+|---|---|---|
+| Kambi listView | 20–30 s par liste suivie | Cache CDN ; plus vite n'apporte rien |
+| Kambi clôture | Poller jusqu'au coup d'envoi, puis s'arrêter | La dernière cote OPEN avant `start` est la clôture |
+| Polymarket Gamma | 30–60 s (limites publiées très supérieures) | Pré-match : le prix bouge lentement |
+| PMU programme | 1×/heure max | Le programme change peu |
+| PMU participants/citations | 30–60 s, fenêtre T-35 → départ, courses suivies seulement | Mesure de dérive des pools ; dédupliquer sur `updatetime`/`dateRapport` |
+| PMU définitifs | Poller le programme jusqu'à `rapportsDefinitifsDisponibles`, puis 1 appel par pool (PDV + Internet) | Une seule lecture suffit |
+
+Volume S3 estimé : ~50 courses/jour × ~40 snapshots × 3 appels ≈
+6 000 GET/jour si on suit tout — réduire au périmètre réel de la
+stratégie (réunions/courses ciblées).
+
+## Règles de politesse (non négociables)
+
+- User-Agent honnête du projet, aucun cookie de session, aucune clé.
+- Délais minimaux imposés par les adaptateurs (Kambi 20 s, PMU 30 s,
+  Polymarket 5 s entre appels au même hôte).
+- Sur 403/429 : **arrêt net**, pas de contournement, pas de rotation
+  d'identité. On réessaie plus tard, plus lentement.
+- Ne pas redistribuer les données brutes collectées.
+
+## Si un endpoint change
+
+1. L'adaptateur lève `CollecteError` ou parse 0 relevé : vérifier
+   l'URL à la main dans un navigateur (JSON attendu).
+2. Kambi : vérifier le slug opérateur et les termKeys du chemin
+   (`football/all/all/all` peut changer de structure) ; tester
+   `betoffer/event/{id}` sur un événement connu.
+3. PMU : vérifier le numéro de client (`61`) et l'hôte
+   (`online` vs `offline`) ; les champs peuvent évoluer — le parseur
+   ignore les champs inconnus, adapter les noms si besoin.
+4. Polymarket : Gamma est documenté ; vérifier le changelog officiel
+   (passage keyset en 2026 : `/events/keyset` + `after_cursor`).
+5. Mettre à jour la fixture de test avec un payload réel réduit, puis
+   relancer `pytest`.
+
+## De l'archive au journal paper
+
+L'archive contient des cotes brutes par source. L'étape suivante
+(correspondance) rapproche un même événement entre sources (ex. Kambi
+PMU vs Polymarket), devig la référence (Shin), applique le signal de la
+stratégie, et écrit une `Detection` dans le journal — prise ou rejetée
+avec motif. La clôture est relue dans l'archive : dernière cote de la
+référence avant le début, dans la fenêtre 0–30 min, clôtures figées
+exclues.

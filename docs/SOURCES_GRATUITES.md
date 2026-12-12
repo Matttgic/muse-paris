@@ -1,5 +1,17 @@
 # Sources gratuites — cotes, résultats, turf PMU
 
+> **Voie principale depuis le 2026-12-12 : sans clé d'abord.**
+> Décision de Matt : aucune clé payante, et éviter même les clés
+> gratuites quand un endpoint public suffit. La collecte principale
+> utilise donc les endpoints publics des fournisseurs de cotes
+> (Kambi offering v2018), l'API publique documentée de Polymarket et
+> les endpoints publics turfinfo du PMU — voir
+> [FOURNISSEURS_COTES.md](FOURNISSEURS_COTES.md) et
+> [COLLECTE.md](COLLECTE.md). Les sources à clé gratuite ci-dessous
+> (PinnFeed Free, The Odds API…) deviennent des **replis** : utiles
+> comme référence Pinnacle différée ou contrôle croisé, pas comme
+> fondation.
+>
 > Objectif : fonctionner à 0 €, sans abonnement payant, en paper trading /
 > validation. Aucune source gratuite ne donne un flux temps réel complet
 > et illimité. Le gratuit suffit pour du pré-match à basse fréquence, du
@@ -67,11 +79,14 @@
 
 ## 2. Cotes bookmakers français
 
-**Aucun bookmaker FR ne publie d'API publique gratuite.** La collecte
-directe sur leurs sites relève du scraping (CGU, anti-bot, fragilité) :
-le projet ne fonde pas sa collecte dessus.
+**Aucun bookmaker FR ne publie d'API publique gratuite**, mais leurs
+fournisseurs exposent des endpoints publics : **PMU Play tourne sur
+Kambi**, dont le CDN `offering v2018` sert les cotes en GET JSON sans
+authentification (voir FOURNISSEURS_COTES.md). C'est la voie principale
+« sans clé » du projet. Winamax/Betclic restent fermés en keyless
+(plateformes propriétaires, anti-bot) : écartés comme flux.
 
-### The Odds API — région FR, voie principale
+### The Odds API — région FR (repli, clé gratuite)
 - Région `fr` : `betclic_fr`, `netbet_fr`, `pmu_fr`, `unibet_fr`,
   `winamax_fr`. Région `eu` inclut Pinnacle.
 - Quota gratuit : **500 crédits/mois** ; coût = marchés × régions.
@@ -133,12 +148,16 @@ professionnel sur devis, hors de portée 0 €).
 - Geny / Equidia / Zone-Turf : recoupement manuel, pas de source
   primaire automatisée.
 
-## 5. Stack 0 € retenue
+## 5. Stack 0 € retenue (sans clé d'abord)
 
 | Besoin | Source | Rythme tenable |
 |---|---|---|
-| Référence sharp | PinnFeed Free | Relevé toutes les 15 min |
-| Cotes FR | The Odds API `fr` + `h2h` | 2-4 relevés/jour, ligues ciblées |
+| Cotes book + clôtures | **Kambi offering v2018** (sans clé) | Polling 20–30 s |
+| Cotes FR | **Kambi PMU Play** dès le slug relevé | Polling 20–30 s |
+| Référence marché | **Polymarket Gamma/CLOB** (sans clé) | 30–60 s |
+| Turf probables/enjeux/définitifs | **PMU turfinfo** (sans clé) | Fenêtre T-35, 30–60 s |
+| Référence Pinnacle (repli) | PinnFeed Free (clé gratuite) | Relevé toutes les 15 min |
+| Cotes FR (repli) | The Odds API `fr` + `h2h` (clé gratuite) | 2-4 relevés/jour, ligues ciblées |
 | Contrôle fin par fixture | OddsPapi | Fixtures ciblées, 250/mois |
 | Secours FR | PulseScore | Relevés de validation |
 | Résultats grandes ligues | football-data.org | Post-match |

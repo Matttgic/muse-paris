@@ -1,0 +1,113 @@
+"""Adaptateur Kambi « offering v2018 » — l'API publique des front-ends Kambi.
+
+Kambi fournit les cotes de nombreux opérateurs (dont PMU Play en France
+depuis 2026). Les sites web des opérateurs lisent leurs cotes sur le CDN
+public ``*.offering-api.kambicdn.com`` en GET JSON, sans authentification :
+c'est exactement ce que fait cet adaptateur, à basse fréquence.
+
+Points vérifiés le 2026-12-12 (voir docs/FOURNISSEURS_COTES.md) :
+- ``odds`` = cote décimale × 1000 ; ``line`` = ligne × 1000.
+- Chaque outcome porte ``changedDate`` (dernier changement côté source).
+- Pas de WebSocket public : polling. Cadence conseillée 15–30 s ;
+  cet adaptateur impose 20 s minimum entre deux appels au même hôte.
+- La clôture se capture en pollant jusqu'au coup d'envoi : la dernière
+  cote OPEN avant ``start`` est la clôture.
+
+Le slug opérateur PMU n'est pas publié ; l'adaptateur est générique par
+slug. Opérateurs vérifiés en réel : ``svenskaspel``, ``rsiusnj``.
+"""
+from __future__ import annotations
+
+from .base import Releve, maintenant_iso
+from .http import CollecteError, get_json
+
+HOTE = "eu-offering-api.kambicdn.com"
+HOTE_ALT = "eu1.offering-api.kambicdn.com"
+DELAI_MIN_S = 20.0
+
+# Opérateurs connus (slug -> paramètres publics du front-end).
+OPERATEURS = {
+    "svenskaspel": {"hote": HOTE_ALT, "lang": "sv_SE", "market": "SE",
+                    "client_id": "200", "channel_id": "1"},
+    "rsiusnj": {"hote": HOTE, "lang": "en_US", "market": "US"},
+    # PMU Play (Kambi Turnkey FR) : slug à relever sur pmu.fr (voir
+    # docs/FOURNISSEURS_COTES.md §3) puis ajouter ici avec lang fr_FR,
+    # market FR. Ne pas deviner : un slug faux renvoie une erreur.
+}
+
+
+def url_liste(operateur: str, chemin: str = "football/all/all/all",
+              attribut: str = "matches") -> str:
+    """URL listView. ``chemin`` = sport/région/ligue/participants (termKeys Kambi)."""
+    p = OPERATEURS.get(operateur, {"hote": HOTE, "lang": "fr_FR", "market": "FR"})
+    params = [f"lang={p['lang']}", f"market={p['market']}",
+              "useCombined=true", "useCombinedLive=true"]
+    if p.get("client_id"):
+        params.append(f"client_id={p['client_id']}")
+    if p.get("channel_id"):
+        params.append(f"channel_id={p['channel_id']}")
+    return (f"https://{p['hote']}/offering/v2018/{operateur}/listView/"
+            f"{chemin}/{attribut}.json?" + "&".join(params))
+
+
+def url_evenement(operateur: str, event_id: int | str) -> str:
+    """URL du détail complet des marchés d'un événement."""
+    p = OPERATEURS.get(operateur, {"hote": HOTE, "lang": "fr_FR", "market": "FR"})
+    return (f"https://{p['hote']}/offering/v2018/{operateur}/betoffer/event/"
+            f"{event_id}.json?lang={p['lang']}&market={p['market']}")
+
+
+def _marche_nom(offre: dict) -> str:
+    crit = offre.get("criterion") or {}
+    return crit.get("englishLabel") or crit.get("label") or "?"
+
+
+def parser_liste(payload: dict, operateur: str, releve_le: str | None = None) -> list[Releve]:
+    """Parse une réponse listView Kambi en relevés. Fonction pure, testable."""
+    releve_le = releve_le or maintenant_iso()
+    releves: list[Releve] = []
+    for entree in payload.get("events") or []:
+        ev = entree.get("event") or {}
+        if not ev.get("id"):
+            continue
+        for offre in entree.get("betOffers") or []:
+            marche = _marche_nom(offre)
+            for oc in offre.get("outcomes") or []:
+                odds = oc.get("odds")
+                if not isinstance(odds, (int, float)) or odds <= 1000:
+                    continue
+                ligne = oc.get("line")
+                releves.append(Releve(
+                    source=f"kambi:{operateur}",
+                    evenement_id=str(ev["id"]),
+                    evenement=ev.get("englishName") or ev.get("name") or "",
+                    marche=marche,
+                    selection=oc.get("englishLabel") or oc.get("label") or "",
+                    cote=odds / 1000.0,
+                    debut_evenement=ev.get("start"),
+                    ligne=(ligne / 1000.0 if isinstance(ligne, (int, float)) else None),
+                    statut=oc.get("status") or "OPEN",
+                    modifie_le=oc.get("changedDate"),
+                    releve_le=releve_le,
+                    extra={"betOfferId": offre.get("id"), "outcomeId": oc.get("id"),
+                           "sport": ev.get("sport"), "type": oc.get("type"),
+                           "etat_evenement": ev.get("state")},
+                ))
+    return releves
+
+
+def parser_evenement(payload: dict, operateur: str, releve_le: str | None = None) -> list[Releve]:
+    """Parse une réponse betoffer/event (détail) — même structure d'offres."""
+    if isinstance(payload, dict) and "betOffers" in payload:
+        payload = {"events": [payload]}
+    return parser_liste(payload, operateur, releve_le)
+
+
+def collecter(operateur: str = "svenskaspel", chemin: str = "tennis/atp/all/all",
+              ouvrir=None) -> list[Releve]:
+    """Récupère une liste Kambi en réel. Lève CollecteError si échec."""
+    payload = get_json(url_liste(operateur, chemin), delai_min_s=DELAI_MIN_S,
+                       ouvrir=ouvrir)
+    if not isinstance(payload, dict):
+        raise CollecteError("réponse Kambi inattendue (pas un objet JSON)")
+    return parser_liste(payload, operateur)

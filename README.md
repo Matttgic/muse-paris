@@ -28,10 +28,14 @@ muse_paris/
   journal.py     journal paper trading JSONL (détections + rejets)
   strategies.py  signaux S1-S4 (fonctions pures, seuils explicites)
   backtest.py    rejeu de journal + Monte Carlo de bankroll
+  collecte/      adaptateurs gratuits SANS CLÉ : Kambi (offering v2018),
+                 Polymarket (Gamma), PMU turf (turfinfo)
 tests/           tests pytest (stdlib + pytest uniquement)
 docs/
   STRATEGIES.md          4 stratégies, critères de validation/abandon
   SOURCES_GRATUITES.md   sources 0 €, quotas, limites, risques CGU
+  FOURNISSEURS_COTES.md  qui fournit les cotes à qui, endpoints publics
+  COLLECTE.md            lancer la collecte, cadences, quotas, dépannage
   ETAT_DE_LART.md        ce qui marche, ce qui est du bruit, sources
 PROMPT_EXPERT_IA.md      prompt d'expert IA paris sportifs
 PROMPT_EQUIPE_DEV.md     prompt d'équipe de dev (rôles, workflow)
@@ -43,6 +47,7 @@ demo.py                  chaîne complète sur données synthétiques
 ```bash
 python -m pytest tests -q     # la suite de tests
 python demo.py                # démo bout en bout (données fictives)
+python -m muse_paris.collecte tout   # relevé réel sans clé (Kambi, Polymarket, PMU)
 ```
 
 Python ≥ 3.11. Aucune dépendance d'exécution ; pytest pour les tests.
@@ -69,6 +74,9 @@ Python ≥ 3.11. Aucune dépendance d'exécution ; pytest pour les tests.
 
 ## État
 
-v0.1 — socle de mesure (devig, Kelly, CLV, journal, backtest) testé.
-Prochaine étape : adaptateurs de collecte gratuits (PinnFeed,
-The Odds API) et lancement de la phase paper S1/S4.
+v0.2 — socle de mesure testé + collecte réelle **sans clé** :
+Kambi offering v2018 (1 421 relevés football en un appel de test),
+Polymarket Gamma (348 relevés), PMU turfinfo (rapports probables du
+jour). Prochaines étapes : relever le slug Kambi de PMU Play (première
+cote FR maison), correspondance des marchés entre sources, lancement
+de la phase paper S1/S4.
