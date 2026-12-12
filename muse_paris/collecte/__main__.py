@@ -1,7 +1,8 @@
 """Collecte ponctuelle en ligne de commande.
 
 Exemples :
-    python -m muse_paris.collecte kambi --operateur svenskaspel --chemin tennis/atp/all/all
+    python -m muse_paris.collecte kambi                      # PMU, multi-ligues
+    python -m muse_paris.collecte kambi --chemin football/france/ligue_1/all
     python -m muse_paris.collecte polymarket
     python -m muse_paris.collecte pmu
 
@@ -21,9 +22,10 @@ from .http import CollecteError
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Collecte de cotes gratuites sans clé")
     ap.add_argument("source", choices=["kambi", "polymarket", "pmu", "tout"])
-    ap.add_argument("--operateur", default="svenskaspel", help="slug Kambi")
-    ap.add_argument("--chemin", default="tennis/atp/all/all",
-                    help="chemin listView Kambi (sport/région/ligue/participants)")
+    ap.add_argument("--operateur", default="pmusportsfr", help="slug Kambi")
+    ap.add_argument("--chemin", default=None,
+                    help="chemin listView Kambi unique (sport/région/ligue/participants) ; "
+                         "par défaut : couverture multi-ligues (CHEMINS_MULTI)")
     ap.add_argument("--archive", default="data/releves.jsonl")
     args = ap.parse_args(argv)
 
@@ -33,7 +35,8 @@ def main(argv: list[str] | None = None) -> int:
         try:
             if nom == "kambi":
                 from . import kambi
-                releves = kambi.collecter(args.operateur, args.chemin)
+                releves = (kambi.collecter(args.operateur, args.chemin) if args.chemin
+                           else kambi.collecter_multi(args.operateur))
             elif nom == "polymarket":
                 from . import polymarket
                 releves = polymarket.collecter()

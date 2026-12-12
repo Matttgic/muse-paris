@@ -105,10 +105,56 @@ def parser_evenement(payload: dict, operateur: str, releve_le: str | None = None
 
 
 def collecter(operateur: str = "svenskaspel", chemin: str = "tennis/atp/all/all",
-              ouvrir=None) -> list[Releve]:
+              ouvrir=None, delai_min_s: float = DELAI_MIN_S) -> list[Releve]:
     """Récupère une liste Kambi en réel. Lève CollecteError si échec."""
-    payload = get_json(url_liste(operateur, chemin), delai_min_s=DELAI_MIN_S,
+    payload = get_json(url_liste(operateur, chemin), delai_min_s=delai_min_s,
                        ouvrir=ouvrir)
     if not isinstance(payload, dict):
         raise CollecteError("réponse Kambi inattendue (pas un objet JSON)")
     return parser_liste(payload, operateur)
+
+
+# Couverture multi-ligues : un chemin « all » par sport ramène toutes les
+# ligues proposées par l'opérateur (vérifié le 2026-12-12 sur pmusportsfr :
+# football 141 événements / ~40 ligues, basket 55, hockey 55, hand 17).
+# La cadence entre requêtes d'un même cycle reste polie (3 s) ; la cadence
+# des cycles (20-60 s) est gérée par le planificateur, pas ici.
+CHEMINS_MULTI = [
+    "football/all/all/all",
+    "basketball/all/all/all",
+    "ice_hockey/all/all/all",
+    "tennis/all/all/all",
+    "handball/all/all/all",
+]
+DELAI_ENTRE_CHEMINS_S = 3.0
+
+
+def collecter_multi(operateur: str = "pmusportsfr", chemins: list[str] | None = None,
+                    ouvrir=None) -> list[Releve]:
+    """Collecte plusieurs chemins listView et déduplique les relevés.
+
+    Un chemin en échec n'empêche pas les autres ; si tous échouent, la
+    première erreur est relevée. Déduplication sur
+    (événement, offre, issue) : un même match peut apparaître dans
+    plusieurs chemins.
+    """
+    chemins = chemins or CHEMINS_MULTI
+    vus: set[tuple] = set()
+    out: list[Releve] = []
+    premiere_erreur: CollecteError | None = None
+    for chemin in chemins:
+        try:
+            releves = collecter(operateur, chemin, ouvrir=ouvrir,
+                                delai_min_s=DELAI_ENTRE_CHEMINS_S)
+        except CollecteError as e:
+            premiere_erreur = premiere_erreur or e
+            continue
+        for r in releves:
+            cle = (r.evenement_id, r.extra.get("betOfferId"), r.extra.get("outcomeId"))
+            if cle in vus:
+                continue
+            vus.add(cle)
+            out.append(r)
+    if not out and premiere_erreur is not None:
+        raise premiere_erreur
+    return out

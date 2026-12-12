@@ -100,3 +100,22 @@ def test_pmu_rapports_definitifs_centimes():
     releves = pmu.parser_rapports_definitifs(payload, None, 1, 1)
     assert len(releves) == 1 and releves[0].cote == 7.20
     assert releves[0].statut == "DEFINITIF"
+
+
+def test_collecter_multi_dedoublonne_et_tolere_un_chemin_en_echec(monkeypatch):
+    from muse_paris.collecte import kambi
+    from muse_paris.collecte.base import Releve
+    from muse_paris.collecte.http import CollecteError
+
+    def faux(operateur, chemin, ouvrir=None, delai_min_s=0):
+        if chemin == "tennis/all/all/all":
+            raise CollecteError("boom")
+        return [Releve(source="kambi:x", evenement_id="1", evenement="A-B",
+                       marche="Full Time", selection="1", cote=2.0,
+                       extra={"betOfferId": 7, "outcomeId": 8})]
+
+    monkeypatch.setattr(kambi, "collecter", faux)
+    out = kambi.collecter_multi("pmusportsfr",
+                                ["football/all/all/all", "tennis/all/all/all",
+                                 "basketball/all/all/all"])
+    assert len(out) == 1 and out[0].cote == 2.0

@@ -7,8 +7,8 @@ de la correspondance des marchés puis du journal paper.
 ## Lancer
 
 ```bash
-python -m muse_paris.collecte kambi --operateur svenskaspel --chemin tennis/atp/all/all
-python -m muse_paris.collecte kambi --chemin football/all/all/all
+python -m muse_paris.collecte kambi            # PMU (pmusportsfr), multi-ligues par défaut
+python -m muse_paris.collecte kambi --chemin football/france/ligue_1/all   # une ligue
 python -m muse_paris.collecte polymarket
 python -m muse_paris.collecte pmu            # R1C1 du jour par défaut
 python -m muse_paris.collecte tout           # les trois sources
@@ -16,6 +16,14 @@ python -m muse_paris.collecte tout           # les trois sources
 
 Option `--archive` pour changer le fichier de sortie. Un échec de
 source est affiché et n'arrête pas les autres.
+
+Couverture multi-ligues par défaut (`CHEMINS_MULTI`) : un chemin « all »
+par sport (football, basket, hockey, tennis, handball), soit toutes les
+ligues proposées par PMU — vérifié le 2026-12-12 : 1 520 relevés,
+~270 événements, ~40 ligues de football (Ligue 1/2, Premier League,
+Liga, Serie A/B, Bundesliga, Eredivisie, Primeira Liga, Jupiler Pro
+League, Süper Lig…) plus NBA, NHL, Euroligue… Les relevés sont
+dédupliqués entre chemins ; un chemin en échec n'arrête pas les autres.
 
 ## Cadences conseillées (quotas implicites)
 
