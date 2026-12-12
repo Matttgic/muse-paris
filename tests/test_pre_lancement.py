@@ -401,3 +401,26 @@ def test_plafonds_ev_s2_s4_contre_erreurs_de_correspondance():
     # Steam : référence 2.10 -> 1.90 (chute > 4 %), book à 2.60 (EV ~35 %).
     assert not signal_steam(2.10, 1.90, 0.52, 2.60).prise
     assert signal_steam(2.10, 1.90, 0.52, 2.05).prise  # EV 6,6 % : pris
+
+
+def test_get_json_incomplete_read_retry_puis_echec_propre():
+    import http.client
+    from muse_paris.collecte.http import CollecteError, get_json
+
+    class Reponse:
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+        def read(self): raise http.client.IncompleteRead(b"partiel")
+
+    appels = {"n": 0}
+    def ouvrir(req, timeout=None):
+        appels["n"] += 1
+        return Reponse()
+
+    try:
+        get_json("https://exemple.invalid/x.json", ouvrir=ouvrir,
+                 pause=lambda s: None)
+        raise AssertionError("devait lever CollecteError")
+    except CollecteError:
+        pass
+    assert appels["n"] == 2

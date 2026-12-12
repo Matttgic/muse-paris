@@ -45,6 +45,7 @@ from __future__ import annotations
 import re
 import struct
 import time
+import http.client
 import urllib.error
 import urllib.request
 
@@ -434,7 +435,7 @@ def _post_grpc(methode: str, payload: bytes, ouvrir=None) -> bytes:
                     break
     except urllib.error.HTTPError as e:
         raise CollecteError(f"Betclic HTTP {e.code} sur {methode}") from e
-    except (urllib.error.URLError, OSError, TimeoutError) as e:
+    except (urllib.error.URLError, OSError, TimeoutError, http.client.HTTPException) as e:
         raise CollecteError(f"Betclic {type(e).__name__}: {e}") from e
     if not brut:
         raise CollecteError(f"Betclic : réponse vide sur {methode}")

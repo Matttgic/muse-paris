@@ -41,6 +41,7 @@ from __future__ import annotations
 import json
 import re
 import time
+import http.client
 import urllib.error
 import urllib.request
 
@@ -278,7 +279,7 @@ def _get_html(url: str, ouvrir=None, horloge=time.monotonic, pause=time.sleep) -
             brut = r.read(4_000_000)
     except urllib.error.HTTPError as e:
         raise CollecteError(f"Unibet HTTP {e.code} sur {url}") from e
-    except (urllib.error.URLError, OSError, TimeoutError) as e:
+    except (urllib.error.URLError, OSError, TimeoutError, http.client.HTTPException) as e:
         raise CollecteError(f"Unibet {type(e).__name__}: {e}") from e
     finally:
         _dernier_appel[hote] = horloge()

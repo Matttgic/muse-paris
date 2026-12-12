@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import time
+import http.client
 import urllib.error
 import urllib.request
 
@@ -37,13 +38,24 @@ def get_json(url: str, delai_min_s: float = 2.0, timeout_s: float = TIMEOUT_S,
             pause(reste)
     requete = urllib.request.Request(url, headers={"User-Agent": USER_AGENT,
                                                    "Accept": "application/json"})
-    try:
-        with ouvrir(requete, timeout=timeout_s) as r:
-            brut = r.read()
-    except (urllib.error.URLError, OSError, TimeoutError) as e:
-        raise CollecteError(f"{type(e).__name__}: {e}") from e
-    finally:
-        _dernier_appel[hote] = horloge()
+    brut = None
+    for tentative in (1, 2):
+        try:
+            with ouvrir(requete, timeout=timeout_s) as r:
+                brut = r.read()
+            break
+        except http.client.IncompleteRead as e:
+            # Réponse tronquée (proxy/réseau) : une seconde tentative suffit
+            # presque toujours ; sinon échec propre en CollecteError.
+            if tentative == 2:
+                _dernier_appel[hote] = horloge()
+                raise CollecteError(f"IncompleteRead: {e}") from e
+            pause(2.0)
+        except (urllib.error.URLError, OSError, TimeoutError,
+                http.client.HTTPException) as e:
+            _dernier_appel[hote] = horloge()
+            raise CollecteError(f"{type(e).__name__}: {e}") from e
+    _dernier_appel[hote] = horloge()
     try:
         return json.loads(brut.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError) as e:

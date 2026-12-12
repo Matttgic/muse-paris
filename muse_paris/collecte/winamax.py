@@ -49,6 +49,7 @@ import http.cookiejar
 import json
 import re
 import time
+import http.client
 import urllib.error
 import urllib.request
 from datetime import datetime, timezone
@@ -261,7 +262,7 @@ class _Session:
                 return r.read(4_000_000)
         except urllib.error.HTTPError as e:
             raise CollecteError(f"Winamax HTTP {e.code} sur {url.split('?')[0]}") from e
-        except (urllib.error.URLError, OSError, TimeoutError) as e:
+        except (urllib.error.URLError, OSError, TimeoutError, http.client.HTTPException) as e:
             raise CollecteError(f"Winamax {type(e).__name__}: {e}") from e
 
     def _url(self, sid: str | None = None) -> str:

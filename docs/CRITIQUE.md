@@ -506,3 +506,19 @@ officiel — c'est dans la checklist de LANCEMENT.md.
 |---|---|---|---|
 | 2026-12-12 (v0.4) | Projet entier | §C1 CLV mauvais marché, §C2 doublons, §C3 clôture incomplète, §C5 verdict volume, §C6 référence périmée, §C11 fuite calibration S3 | v0.4 (tests test_v04.py) |
 | 2026-12-12 (v0.5, pré-lancement) | Ce qui serait irrécupérable après le lancement | §C19 contamination par les tests, §C20 archive illimitée/fragile, §C21 couverture 15,6 %, §C22 exploitation silencieuse, §C23 fragilité books FR | v0.5 (tests test_pre_lancement.py, test_books_fr.py) |
+
+## §C24 — IncompleteRead échappait au filet d'erreurs (corrigé après le go)
+
+Les deux premiers passages officiels (2026-12-12, 22:03 et 22:18 UTC)
+ont échoué sur `http.client.IncompleteRead` : cette exception hérite de
+`HTTPException`, pas d'`OSError`, donc elle traversait les
+`except (URLError, OSError, TimeoutError)` et tuait le passage entier
+au lieu de dégrader une source. Correctif : capture de `HTTPException`
+dans les quatre lecteurs HTTP + une seconde tentative sur lecture
+tronquée dans `get_json`, test de non-régression. Correctif
+d'infrastructure pur (aucun seuil, aucun schéma, aucun critère
+modifié) : l'empreinte des paramètres de l'époque reste valide, le
+comptage officiel n'est pas relancé — aucun passage réussi n'avait
+encore été compté au moment du correctif. Leçon : tester les chemins
+d'erreur réseau avec les vraies classes d'exceptions de la stdlib,
+pas seulement URLError.
