@@ -5,6 +5,7 @@ After=network-online.target
 [Service]
 Type=simple
 WorkingDirectory=/home/hatch/workspace/repos/muse-paris
+EnvironmentFile=/etc/environment
 ExecStart=/home/hatch/workspace/repos/edge-ultime/.venv/bin/python -m muse_paris.lanceur --officiel --intervalle-min 15
 Restart=on-failure
 RestartSec=120
