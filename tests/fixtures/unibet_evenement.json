@@ -1,0 +1,1003 @@
+{
+ "events": [
+  {
+   "id": 3402798,
+   "opponentA": {
+    "id": 36828,
+    "label": "Brest"
+   },
+   "opponentB": {
+    "id": 36833,
+    "label": "Troyes"
+   },
+   "description": "Brest vs Troyes",
+   "parent": "p58531576",
+   "count": 385,
+   "path": {
+    "sport": {
+     "label": "Football"
+    },
+    "category": {
+     "label": "France"
+    },
+    "league": {
+     "label": "Ligue 1 McDonalds"
+    }
+   },
+   "sportCode": "FOOT",
+   "eType": "G",
+   "conditionalBetEnabled": true,
+   "cashout": true,
+   "combiBoost": true,
+   "streamRef": null,
+   "tvChannel": "Ligue 1+ 5",
+   "descDisplay": "Brest - Troyes",
+   "groupedMarkets": [
+    {
+     "id": 198888049,
+     "cashout": true,
+     "description": "1 N 2 - 90 Mins",
+     "markets": [
+      {
+       "id": 198888049,
+       "description": "1 N 2",
+       "marketStyleTemplateId": 668,
+       "marketTypeDisplayGroupIds": [
+        546,
+        7
+       ],
+       "cashout": true,
+       "conditionalBetEnabled": true,
+       "parent": "e3402798",
+       "period": "90 Mins",
+       "pos": 1,
+       "style": "WIN_DRAW_WIN",
+       "outcomes": [
+        {
+         "id": 747998144,
+         "description": "Brest",
+         "parent": "m198888049",
+         "pos": 1,
+         "price": "1,74",
+         "conditionalBetEnabled": true,
+         "spread": 0,
+         "up": false,
+         "down": false,
+         "hidden": false,
+         "suspended": false,
+         "selected": false,
+         "eventId": 3402798,
+         "eventDesc": "Brest vs Troyes",
+         "groupId": 198888049,
+         "marketDesc": "1 N 2 - 90 Mins",
+         "isMarketCashout": true,
+         "marketId": 198888049,
+         "isMulti": false
+        },
+        {
+         "id": 747998145,
+         "description": "N",
+         "parent": "m198888049",
+         "pos": 2,
+         "price": "3,60",
+         "conditionalBetEnabled": true,
+         "spread": 0,
+         "up": false,
+         "down": false,
+         "hidden": false,
+         "suspended": false,
+         "selected": false,
+         "eventId": 3402798,
+         "eventDesc": "Brest vs Troyes",
+         "groupId": 198888049,
+         "marketDesc": "1 N 2 - 90 Mins",
+         "isMarketCashout": true,
+         "marketId": 198888049,
+         "isMulti": false
+        },
+        {
+         "id": 747998146,
+         "description": "Troyes",
+         "parent": "m198888049",
+         "pos": 3,
+         "price": "3,90",
+         "conditionalBetEnabled": true,
+         "spread": 0,
+         "up": false,
+         "down": false,
+         "hidden": false,
+         "suspended": false,
+         "selected": false,
+         "eventId": 3402798,
+         "eventDesc": "Brest vs Troyes",
+         "groupId": 198888049,
+         "marketDesc": "1 N 2 - 90 Mins",
+         "isMarketCashout": true,
+         "marketId": 198888049,
+         "isMulti": false
+        }
+       ],
+       "suspended": false,
+       "eType": "G",
+       "marketTypeId": 1,
+       "periodId": 100
+      }
+     ],
+     "template": "TEMPLATE_1ROW_3COL",
+     "properties": {
+      "kind": "TEMPLATE_1ROW_3COL",
+      "encaps": true,
+      "showName": "none",
+      "columns": {
+       "sort": {
+        "dir": "ASC",
+        "field": "pos"
+       }
+      }
+     },
+     "conditionalBetEnabled": true
+    },
+    {
+     "id": 199979978,
+     "cashout": true,
+     "description": "Les 2 équipes marquent - 90 Mins",
+     "markets": [
+      {
+       "id": 199979978,
+       "description": "Les 2 équipes marquent",
+       "marketStyleTemplateId": 971,
+       "marketTypeDisplayGroupIds": [
+        546,
+        9
+       ],
+       "cashout": true,
+       "conditionalBetEnabled": true,
+       "parent": "e3402798",
+       "period": "90 Mins",
+       "pos": 80,
+       "style": "TWO_OUTCOME_LONG",
+       "outcomes": [
+        {
+         "id": 754430759,
+         "description": "Oui",
+         "parent": "m199979978",
+         "pos": 1,
+         "price": "1,60",
+         "conditionalBetEnabled": true,
+         "spread": 0,
+         "up": false,
+         "down": false,
+         "hidden": false,
+         "suspended": false,
+         "selected": false,
+         "eventId": 3402798,
+         "eventDesc": "Brest vs Troyes",
+         "groupId": 199979978,
+         "marketDesc": "Les 2 équipes marquent - 90 Mins",
+         "isMarketCashout": true,
+         "marketId": 199979978,
+         "isMulti": false
+        },
+        {
+         "id": 754430761,
+         "description": "Non",
+         "parent": "m199979978",
+         "pos": 2,
+         "price": "1,95",
+         "conditionalBetEnabled": true,
+         "spread": 0,
+         "up": false,
+         "down": false,
+         "hidden": false,
+         "suspended": false,
+         "selected": false,
+         "eventId": 3402798,
+         "eventDesc": "Brest vs Troyes",
+         "groupId": 199979978,
+         "marketDesc": "Les 2 équipes marquent - 90 Mins",
+         "isMarketCashout": true,
+         "marketId": 199979978,
+         "isMulti": false
+        }
+       ],
+       "suspended": false,
+       "eType": "G",
+       "marketTypeId": 350,
+       "periodId": 100
+      }
+     ],
+     "template": "TEMPLATE_1ROW_2COL",
+     "properties": {
+      "kind": "TEMPLATE_1ROW_2COL",
+      "encaps": true,
+      "showName": "full",
+      "columns": {
+       "sort": {
+        "dir": "ASC",
+        "field": "pos"
+       }
+      }
+     },
+     "conditionalBetEnabled": true
+    },
+    {
+     "id": 72,
+     "cashout": true,
+     "description": "1N2 Handicap - 90 Mins",
+     "markets": [
+      {
+       "id": 199979956,
+       "description": "1 N 2 Handicap [-3]",
+       "marketStyleTemplateId": 72,
+       "marketTypeDisplayGroupIds": [
+        546,
+        7
+       ],
+       "cashout": true,
+       "conditionalBetEnabled": false,
+       "parent": "e3402798",
+       "period": "90 Mins",
+       "pos": 2,
+       "style": "WIN_DRAW_WIN_HANDICAP",
+       "outcomes": [
+        {
+         "id": 754429901,
+         "description": "Brest [-3]",
+         "parent": "m199979956",
+         "pos": 1,
+         "price": "11,50",
+         "conditionalBetEnabled": false,
+         "spread": -3,
+         "up": false,
+         "down": false,
+         "hidden": false,
+         "suspended": false,
+         "selected": false,
+         "eventId": 3402798,
+         "eventDesc": "Brest vs Troyes",
+         "groupId": 72,
+         "marketDesc": "1 N 2 Handicap [-3] - 90 Mins",
+         "isMarketCashout": true,
+         "marketId": 199979956,
+         "isMulti": false
+        },
+        {
+         "id": 754429903,
+         "description": "N (Brest [-3])",
+         "parent": "m199979956",
+         "pos": 2,
+         "price": "7,00",
+         "conditionalBetEnabled": false,
+         "spread": -3,
+         "up": false,
+         "down": false,
+         "hidden": false,
+         "suspended": false,
+         "selected": false,
+         "eventId": 3402798,
+         "eventDesc": "Brest vs Troyes",
+         "groupId": 72,
+         "marketDesc": "1 N 2 Handicap [-3] - 90 Mins",
+         "isMarketCashout": true,
+         "marketId": 199979956,
+         "isMulti": false
+        },
+        {
+         "id": 754429899,
+         "description": "Troyes [+3]",
+         "parent": "m199979956",
+         "pos": 3,
+         "price": "1,09",
+         "conditionalBetEnabled": false,
+         "spread": 3,
+         "up": false,
+         "down": false,
+         "hidden": false,
+         "suspended": false,
+         "selected": false,
+         "eventId": 3402798,
+         "eventDesc": "Brest vs Troyes",
+         "groupId": 72,
+         "marketDesc": "1 N 2 Handicap [-3] - 90 Mins",
+         "isMarketCashout": true,
+         "marketId": 199979956,
+         "isMulti": false
+        }
+       ],
+       "suspended": false,
+       "eType": "G",
+       "marketTypeId": 3001,
+       "periodId": 100
+      },
+      {
+       "id": 199979917,
+       "description": "1 N 2 Handicap [-2]",
+       "marketStyleTemplateId": 72,
+       "marketTypeDisplayGroupIds": [
+        546,
+        7
+       ],
+       "cashout": true,
+       "conditionalBetEnabled": false,
+       "parent": "e3402798",
+       "period": "90 Mins",
+       "pos": 2,
+       "style": "WIN_DRAW_WIN_HANDICAP",
+       "outcomes": [
+        {
+         "id": 754430830,
+         "description": "Brest [-2]",
+         "parent": "m199979917",
+         "pos": 1,
+         "price": "5,60",
+         "conditionalBetEnabled": false,
+         "spread": -2,
+         "up": false,
+         "down": false,
+         "hidden": false,
+         "suspended": false,
+         "selected": false,
+         "eventId": 3402798,
+         "eventDesc": "Brest vs Troyes",
+         "groupId": 72,
+         "marketDesc": "1 N 2 Handicap [-2] - 90 Mins",
+         "isMarketCashout": true,
+         "marketId": 199979917,
+         "isMulti": false
+        },
+        {
+         "id": 754430832,
+         "description": "N (Brest [-2])",
+         "parent": "m199979917",
+         "pos": 2,
+         "price": "4,80",
+         "conditionalBetEnabled": false,
+         "spread": -2,
+         "up": false,
+         "down": false,
+         "hidden": false,
+         "suspended": false,
+         "selected": false,
+         "eventId": 3402798,
+         "eventDesc": "Brest vs Troyes",
+         "groupId": 72,
+         "marketDesc": "1 N 2 Handicap [-2] - 90 Mins",
+         "isMarketCashout": true,
+         "marketId": 199979917,
+         "isMulti": false
+        },
+        {
+         "id": 754430831,
+         "description": "Troyes [+2]",
+         "parent": "m199979917",
+         "pos": 3,
+         "price": "1,31",
+         "conditionalBetEnabled": false,
+         "spread": 2,
+         "up": false,
+         "down": false,
+         "hidden": false,
+         "suspended": false,
+         "selected": false,
+         "eventId": 3402798,
+         "eventDesc": "Brest vs Troyes",
+         "groupId": 72,
+         "marketDesc": "1 N 2 Handicap [-2] - 90 Mins",
+         "isMarketCashout": true,
+         "marketId": 199979917,
+         "isMulti": false
+        }
+       ],
+       "suspended": false,
+       "eType": "G",
+       "marketTypeId": 3001,
+       "periodId": 100
+      },
+      {
+       "id": 199979945,
+       "description": "1 N 2 Handicap [-1]",
+       "marketStyleTemplateId": 72,
+       "marketTypeDisplayGroupIds": [
+        546,
+        7
+       ],
+       "cashout": true,
+       "conditionalBetEnabled": false,
+       "parent": "e3402798",
+       "period": "90 Mins",
+       "pos": 2,
+       "style": "WIN_DRAW_WIN_HANDICAP",
+       "outcomes": [
+        {
+         "id": 754430203,
+         "description": "Brest [-1]",
+         "parent": "m199979945",
+         "pos": 1,
+         "price": "2,85",
+         "conditionalBetEnabled": false,
+         "spread": -1,
+         "up": false,
+         "down": false,
+         "hidden": false,
+         "suspended": false,
+         "selected": false,
+         "eventId": 3402798,
+         "eventDesc": "Brest vs Troyes",
+         "groupId": 72,
+         "marketDesc": "1 N 2 Handicap [-1] - 90 Mins",
+         "isMarketCashout": true,
+         "marketId": 199979945,
+         "isMulti": false
+        },
+        {
+         "id": 754430201,
+         "description": "N (Brest [-1])",
+         "parent": "m199979945",
+         "pos": 2,
+         "price": "3,65",
+         "conditionalBetEnabled": false,
+         "spread": -1,
+         "up": false,
+         "down": false,
+         "hidden": false,
+         "suspended": false,
+         "selected": false,
+         "eventId": 3402798,
+         "eventDesc": "Brest vs Troyes",
+         "groupId": 72,
+         "marketDesc": "1 N 2 Handicap [-1] - 90 Mins",
+         "isMarketCashout": true,
+         "marketId": 199979945,
+         "isMulti": false
+        },
+        {
+         "id": 754430199,
+         "description": "Troyes [+1]",
+         "parent": "m199979945",
+         "pos": 3,
+         "price": "1,90",
+         "conditionalBetEnabled": false,
+         "spread": 1,
+         "up": false,
+         "down": false,
+         "hidden": false,
+         "suspended": false,
+         "selected": false,
+         "eventId": 3402798,
+         "eventDesc": "Brest vs Troyes",
+         "groupId": 72,
+         "marketDesc": "1 N 2 Handicap [-1] - 90 Mins",
+         "isMarketCashout": true,
+         "marketId": 199979945,
+         "isMulti": false
+        }
+       ],
+       "suspended": false,
+       "eType": "G",
+       "marketTypeId": 3001,
+       "periodId": 100
+      },
+      {
+       "id": 199979962,
+       "description": "1 N 2 Handicap [+1]",
+       "marketStyleTemplateId": 72,
+       "marketTypeDisplayGroupIds": [
+        546,
+        7
+       ],
+       "cashout": true,
+       "conditionalBetEnabled": false,
+       "parent": "e3402798",
+       "period": "90 Mins",
+       "pos": 2,
+       "style": "WIN_DRAW_WIN_HANDICAP",
+       "outcomes": [
+        {
+         "id": 754430060,
+         "description": "Brest [+1]",
+         "parent": "m199979962",
+         "pos": 1,
+         "price": "1,20",
+         "conditionalBetEnabled": false,
+         "spread": 1,
+         "up": false,
+         "down": false,
+         "hidden": false,
+         "suspended": false,
+         "selected": false,
+         "eventId": 3402798,
+         "eventDesc": "Brest vs Troyes",
+         "groupId": 72,
+         "marketDesc": "1 N 2 Handicap [+1] - 90 Mins",
+         "isMarketCashout": true,
+         "marketId": 199979962,
+         "isMulti": false
+        },
+        {
+         "id": 754430064,
+         "description": "N (Brest [+1])",
+         "parent": "m199979962",
+         "pos": 2,
+         "price": "5,10",
+         "conditionalBetEnabled": false,
+         "spread": 1,
+         "up": false,
+         "down": false,
+         "hidden": false,
+         "suspended": false,
+         "selected": false,
+         "eventId": 3402798,
+         "eventDesc": "Brest vs Troyes",
+         "groupId": 72,
+         "marketDesc": "1 N 2 Handicap [+1] - 90 Mins",
+         "isMarketCashout": true,
+         "marketId": 199979962,
+         "isMulti": false
+        },
+        {
+         "id": 754430062,
+         "description": "Troyes [-1]",
+         "parent": "m199979962",
+         "pos": 3,
+         "price": "8,30",
+         "conditionalBetEnabled": false,
+         "spread": -1,
+         "up": false,
+         "down": false,
+         "hidden": false,
+         "suspended": false,
+         "selected": false,
+         "eventId": 3402798,
+         "eventDesc": "Brest vs Troyes",
+         "groupId": 72,
+         "marketDesc": "1 N 2 Handicap [+1] - 90 Mins",
+         "isMarketCashout": true,
+         "marketId": 199979962,
+         "isMulti": false
+        }
+       ],
+       "suspended": false,
+       "eType": "G",
+       "marketTypeId": 3001,
+       "periodId": 100
+      }
+     ],
+     "template": "TEMPLATE_5",
+     "properties": {
+      "kind": "TEMPLATE_5",
+      "lines": {
+       "sort": {
+        "dir": "ASC",
+        "field": "pos"
+       }
+      },
+      "columns": {
+       "sort": {
+        "dir": "ASC",
+        "field": "pos"
+       }
+      },
+      "showName": "full"
+     },
+     "conditionalBetEnabled": false
+    },
+    {
+     "id": 71,
+     "cashout": true,
+     "description": "Plus / Moins Buts - 90 Mins",
+     "markets": [
+      {
+       "id": 199980021,
+       "description": "Plus / Moins 0.5 But(s)",
+       "marketStyleTemplateId": 71,
+       "marketTypeDisplayGroupIds": [
+        546,
+        9
+       ],
+       "cashout": true,
+       "conditionalBetEnabled": true,
+       "parent": "e3402798",
+       "period": "90 Mins",
+       "pos": 999,
+       "style": "PROPOSITION",
+       "outcomes": [
+        {
+         "id": 754429864,
+         "description": "Plus 0.5",
+         "parent": "m199980021",
+         "pos": 1,
+         "price": "1,03",
+         "conditionalBetEnabled": true,
+         "spread": 0.5,
+         "up": false,
+         "down": false,
+         "hidden": false,
+         "suspended": false,
+         "selected": false,
+         "eventId": 3402798,
+         "eventDesc": "Brest vs Troyes",
+         "groupId": 71,
+         "marketDesc": "Plus / Moins 0.5 But(s) - 90 Mins",
+         "isMarketCashout": true,
+         "marketId": 199980021,
+         "isMulti": false
+        },
+        {
+         "id": 754429866,
+         "description": "Moins 0.5",
+         "parent": "m199980021",
+         "pos": 2,
+         "price": "8,00",
+         "conditionalBetEnabled": true,
+         "spread": 0.5,
+         "up": false,
+         "down": false,
+         "hidden": false,
+         "suspended": false,
+         "selected": false,
+         "eventId": 3402798,
+         "eventDesc": "Brest vs Troyes",
+         "groupId": 71,
+         "marketDesc": "Plus / Moins 0.5 But(s) - 90 Mins",
+         "isMarketCashout": true,
+         "marketId": 199980021,
+         "isMulti": false
+        }
+       ],
+       "suspended": false,
+       "eType": "G",
+       "marketTypeId": 994001025,
+       "periodId": 100
+      },
+      {
+       "id": 199980036,
+       "description": "Plus / Moins 1.5 But(s)",
+       "marketStyleTemplateId": 71,
+       "marketTypeDisplayGroupIds": [
+        546,
+        9
+       ],
+       "cashout": true,
+       "conditionalBetEnabled": true,
+       "parent": "e3402798",
+       "period": "90 Mins",
+       "pos": 999,
+       "style": "PROPOSITION",
+       "outcomes": [
+        {
+         "id": 754430147,
+         "description": "Plus 1.5",
+         "parent": "m199980036",
+         "pos": 1,
+         "price": "1,18",
+         "conditionalBetEnabled": true,
+         "spread": 1.5,
+         "up": false,
+         "down": false,
+         "hidden": false,
+         "suspended": false,
+         "selected": false,
+         "eventId": 3402798,
+         "eventDesc": "Brest vs Troyes",
+         "groupId": 71,
+         "marketDesc": "Plus / Moins 1.5 But(s) - 90 Mins",
+         "isMarketCashout": true,
+         "marketId": 199980036,
+         "isMulti": false
+        },
+        {
+         "id": 754430145,
+         "description": "Moins 1.5",
+         "parent": "m199980036",
+         "pos": 2,
+         "price": "3,40",
+         "conditionalBetEnabled": true,
+         "spread": 1.5,
+         "up": false,
+         "down": false,
+         "hidden": false,
+         "suspended": false,
+         "selected": false,
+         "eventId": 3402798,
+         "eventDesc": "Brest vs Troyes",
+         "groupId": 71,
+         "marketDesc": "Plus / Moins 1.5 But(s) - 90 Mins",
+         "isMarketCashout": true,
+         "marketId": 199980036,
+         "isMulti": false
+        }
+       ],
+       "suspended": false,
+       "eType": "G",
+       "marketTypeId": 994001025,
+       "periodId": 100
+      },
+      {
+       "id": 199979966,
+       "description": "Plus / Moins 2.5 But(s)",
+       "marketStyleTemplateId": 71,
+       "marketTypeDisplayGroupIds": [
+        546,
+        9
+       ],
+       "cashout": true,
+       "conditionalBetEnabled": true,
+       "parent": "e3402798",
+       "period": "90 Mins",
+       "pos": 999,
+       "style": "PROPOSITION",
+       "outcomes": [
+        {
+         "id": 754430643,
+         "description": "Plus 2.5",
+         "parent": "m199979966",
+         "pos": 1,
+         "price": "1,62",
+         "conditionalBetEnabled": true,
+         "spread": 2.5,
+         "up": false,
+         "down": false,
+         "hidden": false,
+         "suspended": false,
+         "selected": false,
+         "eventId": 3402798,
+         "eventDesc": "Brest vs Troyes",
+         "groupId": 71,
+         "marketDesc": "Plus / Moins 2.5 But(s) - 90 Mins",
+         "isMarketCashout": true,
+         "marketId": 199979966,
+         "isMulti": false
+        },
+        {
+         "id": 754430644,
+         "description": "Moins 2.5",
+         "parent": "m199979966",
+         "pos": 2,
+         "price": "1,90",
+         "conditionalBetEnabled": true,
+         "spread": 2.5,
+         "up": false,
+         "down": false,
+         "hidden": false,
+         "suspended": false,
+         "selected": false,
+         "eventId": 3402798,
+         "eventDesc": "Brest vs Troyes",
+         "groupId": 71,
+         "marketDesc": "Plus / Moins 2.5 But(s) - 90 Mins",
+         "isMarketCashout": true,
+         "marketId": 199979966,
+         "isMulti": false
+        }
+       ],
+       "suspended": false,
+       "eType": "G",
+       "marketTypeId": 994001025,
+       "periodId": 100
+      },
+      {
+       "id": 199979943,
+       "description": "Plus / Moins 3.5 But(s)",
+       "marketStyleTemplateId": 71,
+       "marketTypeDisplayGroupIds": [
+        546,
+        9
+       ],
+       "cashout": true,
+       "conditionalBetEnabled": true,
+       "parent": "e3402798",
+       "period": "90 Mins",
+       "pos": 999,
+       "style": "PROPOSITION",
+       "outcomes": [
+        {
+         "id": 754430405,
+         "description": "Plus 3.5",
+         "parent": "m199979943",
+         "pos": 1,
+         "price": "2,45",
+         "conditionalBetEnabled": true,
+         "spread": 3.5,
+         "up": false,
+         "down": false,
+         "hidden": false,
+         "suspended": false,
+         "selected": false,
+         "eventId": 3402798,
+         "eventDesc": "Brest vs Troyes",
+         "groupId": 71,
+         "marketDesc": "Plus / Moins 3.5 But(s) - 90 Mins",
+         "isMarketCashout": true,
+         "marketId": 199979943,
+         "isMulti": false
+        },
+        {
+         "id": 754430406,
+         "description": "Moins 3.5",
+         "parent": "m199979943",
+         "pos": 2,
+         "price": "1,36",
+         "conditionalBetEnabled": true,
+         "spread": 3.5,
+         "up": false,
+         "down": false,
+         "hidden": false,
+         "suspended": false,
+         "selected": false,
+         "eventId": 3402798,
+         "eventDesc": "Brest vs Troyes",
+         "groupId": 71,
+         "marketDesc": "Plus / Moins 3.5 But(s) - 90 Mins",
+         "isMarketCashout": true,
+         "marketId": 199979943,
+         "isMulti": false
+        }
+       ],
+       "suspended": false,
+       "eType": "G",
+       "marketTypeId": 994001025,
+       "periodId": 100
+      },
+      {
+       "id": 199979989,
+       "description": "Plus / Moins 4.5 But(s)",
+       "marketStyleTemplateId": 71,
+       "marketTypeDisplayGroupIds": [
+        546,
+        9
+       ],
+       "cashout": true,
+       "conditionalBetEnabled": true,
+       "parent": "e3402798",
+       "period": "90 Mins",
+       "pos": 999,
+       "style": "PROPOSITION",
+       "outcomes": [
+        {
+         "id": 754430413,
+         "description": "Plus 4.5",
+         "parent": "m199979989",
+         "pos": 1,
+         "price": "4,00",
+         "conditionalBetEnabled": true,
+         "spread": 4.5,
+         "up": false,
+         "down": false,
+         "hidden": false,
+         "suspended": false,
+         "selected": false,
+         "eventId": 3402798,
+         "eventDesc": "Brest vs Troyes",
+         "groupId": 71,
+         "marketDesc": "Plus / Moins 4.5 But(s) - 90 Mins",
+         "isMarketCashout": true,
+         "marketId": 199979989,
+         "isMulti": false
+        },
+        {
+         "id": 754430412,
+         "description": "Moins 4.5",
+         "parent": "m199979989",
+         "pos": 2,
+         "price": "1,12",
+         "conditionalBetEnabled": true,
+         "spread": 4.5,
+         "up": false,
+         "down": false,
+         "hidden": false,
+         "suspended": false,
+         "selected": false,
+         "eventId": 3402798,
+         "eventDesc": "Brest vs Troyes",
+         "groupId": 71,
+         "marketDesc": "Plus / Moins 4.5 But(s) - 90 Mins",
+         "isMarketCashout": true,
+         "marketId": 199979989,
+         "isMulti": false
+        }
+       ],
+       "suspended": false,
+       "eType": "G",
+       "marketTypeId": 994001025,
+       "periodId": 100
+      },
+      {
+       "id": 199980039,
+       "description": "Plus / Moins 5.5 But(s)",
+       "marketStyleTemplateId": 71,
+       "marketTypeDisplayGroupIds": [
+        546,
+        9
+       ],
+       "cashout": true,
+       "conditionalBetEnabled": true,
+       "parent": "e3402798",
+       "period": "90 Mins",
+       "pos": 999,
+       "style": "PROPOSITION",
+       "outcomes": [
+        {
+         "id": 754430026,
+         "description": "Plus 5.5",
+         "parent": "m199980039",
+         "pos": 1,
+         "price": "7,00",
+         "conditionalBetEnabled": true,
+         "spread": 5.5,
+         "up": false,
+         "down": false,
+         "hidden": false,
+         "suspended": false,
+         "selected": false,
+         "eventId": 3402798,
+         "eventDesc": "Brest vs Troyes",
+         "groupId": 71,
+         "marketDesc": "Plus / Moins 5.5 But(s) - 90 Mins",
+         "isMarketCashout": true,
+         "marketId": 199980039,
+         "isMulti": false
+        },
+        {
+         "id": 754430024,
+         "description": "Moins 5.5",
+         "parent": "m199980039",
+         "pos": 2,
+         "price": "1,04",
+         "conditionalBetEnabled": true,
+         "spread": 5.5,
+         "up": false,
+         "down": false,
+         "hidden": false,
+         "suspended": false,
+         "selected": false,
+         "eventId": 3402798,
+         "eventDesc": "Brest vs Troyes",
+         "groupId": 71,
+         "marketDesc": "Plus / Moins 5.5 But(s) - 90 Mins",
+         "isMarketCashout": true,
+         "marketId": 199980039,
+         "isMulti": false
+        }
+       ],
+       "suspended": false,
+       "eType": "G",
+       "marketTypeId": 994001025,
+       "periodId": 100
+      }
+     ],
+     "template": "TEMPLATE_4",
+     "properties": {
+      "kind": "TEMPLATE_4",
+      "encaps": true,
+      "maxLines": 6,
+      "lines": {
+       "sort": {
+        "dir": "ASC",
+        "field": "spread"
+       }
+      },
+      "columns": {
+       "sort": {
+        "dir": "ASC",
+        "field": "pos"
+       }
+      },
+      "showName": "full"
+     },
+     "conditionalBetEnabled": true
+    }
+   ],
+   "start": "2612121945",
+   "lmt": {
+    "provider": "BR",
+    "id": "72036350"
+   },
+   "stats": {
+    "provider": "BR",
+    "id": "72036350"
+   },
+   "parsedStart": "2026-12-12T19:45:00.000Z",
+   "eventKind": "MAIN"
+  }
+ ]
+}

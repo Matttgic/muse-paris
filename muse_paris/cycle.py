@@ -1,34 +1,46 @@
 """Cycle paper en un passage : collecte -> correspondance -> signaux -> journal.
 
 Un passage fait, dans l'ordre :
-1. Collecte Kambi multi-ligues (PMU), Pinnacle (si l'adaptateur est
-   disponible), Polymarket, PMU turf (prochaine course, détaillée) —
-   chaque source tolère l'échec des autres. Relevés -> archive
-   ``data/releves.jsonl`` (append-only).
-2. Correspondance Kambi ↔ référence. Référence prioritaire : Pinnacle
-   quand l'événement y est apparié et le marché couvert ; repli
-   Polymarket sinon. La source de référence de chaque détection est
-   journalisée (``reference_source``).
+1. Collecte des books FR jouables (PMU via Kambi, et les adaptateurs
+   books FR disponibles), Pinnacle (ligues choisies d'après les chemins
+   Kambi présents, voir collecte/pinnacle.py), Polymarket, PMU turf
+   (prochaine course, détaillée) — chaque source tolère l'échec des
+   autres. Relevés filtrés (sanité, rejets journalisés dans
+   ``data/rejets.jsonl``) et dédupliqués -> archive ``data/releves.jsonl``.
+2. Correspondance book ↔ référence, pour chaque book. Référence
+   prioritaire : Pinnacle quand l'événement y est apparié et le marché
+   couvert ; repli Polymarket sinon. La source de référence de chaque
+   détection est journalisée (``reference_source``), le book visé aussi
+   (préfixe de ``evenement`` : « kambi:… », « winamax:… »).
 3. Profondeur Kambi : détail betoffer/event pour les seuls événements
    appariés (marchés complets), un appel par événement.
 4. Probabilités de référence : Pinnacle déviggé Shin ; Polymarket
    (prix = probabilités, 1X2 reconstruit, normalisation). Une
    référence périmée (> 6 h sans mise à jour) fait rejeter la prise.
-5. Signaux S1 (value) et S4 (favoris) sur chaque sélection appariée ;
-   S3 turf sur la prochaine course (modèle modele_turf.py, mise plate
-   paper) ; S2 steam sur l'archive (steam.py). TOUTES les détections
-   sont journalisées, prises ou rejetées avec motif. Déduplication :
-   une même opportunité (stratégie, événement, marché, sélection, cote
-   inchangée) n'est pas re-journalisée à chaque passage ; un pari déjà
-   pris sur la sélection bloque toute nouvelle prise (motif doublon).
-   Mise paper Kelly 1/8 plafonnée, bankroll paper dynamique
-   (1 000 € + profits paper réalisés, plancher 100 €).
-6. Clôtures : dernière cote OPEN avant le début, marché COMPLET exigé
-   (3 issues pour un 1X2), pour le book visé ET pour la référence
-   (``p_cloture_reference`` — le critère CLV principal, voir
-   docs/CRITIQUE.md §C1).
+5. Signaux S1 (value) et S4 (favoris) sur chaque sélection appariée de
+   chaque book ; S3 turf sur la prochaine course (modèle
+   modele_turf.py, mise plate paper) ; S2 steam sur l'archive
+   (steam.py). TOUTES les détections sont journalisées, prises ou
+   rejetées avec motif. Déduplication par phase : une même opportunité
+   (stratégie, événement, marché, sélection, cote inchangée) n'est pas
+   re-journalisée à chaque passage ; un pari déjà pris sur la sélection
+   bloque toute nouvelle prise (motif doublon). Mise paper Kelly 1/8
+   plafonnée, bankroll paper dynamique (1 000 € + profits paper
+   réalisés de la phase, plancher 100 €).
+6. Clôtures : dernière cote OPEN de chaque sélection avant le début,
+   marché COMPLET exigé (3 issues pour un 1X2), pour le book visé ET
+   pour la référence (``p_cloture_reference`` — le critère CLV
+   principal, voir docs/CRITIQUE.md §C1). La lecture par sélection
+   (et non par instantané complet) est compatible avec la
+   déduplication de l'archive : une cote inchangée n'est pas réécrite,
+   son dernier relevé reste le prix en vigueur.
 7. Résultats : rattachement des résultats des événements terminés
    (resultats.py), plafonné en appels par passage.
+
+Phase : « test » par défaut. Le comptage officiel (phase « officiel »)
+n'est lancé que par le lanceur après initialisation de l'époque
+(lanceur.py) : les détections de test ne contaminent ni les compteurs,
+ni la déduplication, ni la bankroll officielle (CRITIQUE.md §C19).
 
 Aucun pari réel, aucune notification externe. Un passage unique par
 invocation : la répétition (collecte continue) est une décision de
@@ -40,12 +52,13 @@ import argparse
 import json
 import re
 import sys
-from collections import defaultdict
-from datetime import datetime, timezone
+from collections import Counter, defaultdict
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from .collecte import kambi, pmu, polymarket
-from .collecte.base import Releve, ecrire_releves, maintenant_iso
+from .collecte.base import (Releve, ecrire_releves, ecrire_releves_stats,
+                            filtrer_releves, lire_releves, maintenant_iso)
 from .collecte.http import CollecteError
 from .correspondance import (apparier, extraire_equipes, normaliser_nom,
                              score_equipe, score_evenements)
@@ -58,20 +71,18 @@ BANKROLL_PAPER = 1000.0
 LIQUIDITE_MIN = 1000.0        # liquidité Polymarket minimale pour une référence
 AGE_REFERENCE_MAX_S = 6 * 3600.0   # référence plus vieille que 6 h = périmée
 MISE_PLATE_TURF = 10.0        # S3 : mise plate paper (Kelly turf = modèle calibré d'abord)
+FENETRE_ARCHIVE_JOURS = 21.0  # fenêtre lue par passage (clôtures, S2, résultats)
+RECENCE_CLOTURE_H = 2.0       # l'archive doit avoir vu l'événement <= 2 h avant le début
+# Betclic parle en POST gRPC-web (protocole de son front, lectures
+# pures) : écart formel à la règle « GET publics » du projet.
+# L'adaptateur est intégré mais inactif tant que Matt n'a pas validé
+# cet écart (voir docs/FOURNISSEURS_COTES.md §6.2 et LANCEMENT.md).
+# Passer à True avant l'initialisation de l'époque si validé :
+# l'empreinte des paramètres couvre ce choix.
+BETCLIC_POST_VALIDE = False
 
-
-def bankroll_courante(detections: list[Detection]) -> float:
-    """Bankroll paper : 1 000 € + profits réalisés (plancher 100 €).
-
-    Le Kelly se calcule sur la bankroll courante, pas sur un capital
-    figé — sinon les mises ne reflètent ni les gains ni les pertes
-    paper (critique §C7 de docs/CRITIQUE.md).
-    """
-    profits = sum(d.profit_paper or 0.0 for d in detections)
-    return max(100.0, BANKROLL_PAPER + profits)
-
-# Marchés Kambi -> famille de marché comparable à Polymarket.
-_FAMILLES = {
+# Marchés des books -> famille comparable à la référence.
+_FAMILLES_KAMBI = {
     "Full Time": "1x2",
     "Match Odds - Regular Time": "1x2",
     "Match Odds": "moneyline",
@@ -81,6 +92,68 @@ _FAMILLES = {
     "Total Points - Including Overtime": "totaux",
     "Total Games": "totaux",
 }
+# Noms génériques (books FR : libellés FR ou EN selon le front).
+_FAMILLES_GENERIQUES = {
+    "1x2": "1x2", "résultat du match": "1x2", "resultat du match": "1x2",
+    "résultat": "1x2", "full time": "1x2",
+    "match odds": "moneyline", "vainqueur": "moneyline",
+    "vainqueur du match": "moneyline", "moneyline": "moneyline",
+    "total goals": "totaux", "nombre de buts": "totaux", "totaux": "totaux",
+    "total": "totaux", "plus/moins": "totaux", "over/under": "totaux",
+}
+_FAMILLES_PAR_BOOK: dict[str, dict[str, str]] = {"kambi": _FAMILLES_KAMBI}
+
+
+def famille_marche(book: str, marche: str) -> str | None:
+    """Famille comparable (1x2/moneyline/totaux) d'un marché de book."""
+    table = _FAMILLES_PAR_BOOK.get(book, {})
+    if marche in table:
+        return table[marche]
+    return _FAMILLES_GENERIQUES.get((marche or "").strip().lower())
+
+
+def _selection_canonique(famille: str, selection: str,
+                         equipes: tuple[str, str] | None) -> str | None:
+    """Sélection canonique : « 1 »/« X »/« 2 », Over/Under, ou nom d'équipe.
+
+    Les books ne nomment pas les sélections pareil (Kambi : 1/X/2 ;
+    books FR : noms d'équipes et « Nul »). La forme canonique est celle
+    du journal, des clôtures et des résultats. None = irrésoluble
+    (on préfère ne pas détecter plutôt que détecter faux).
+    """
+    sel = (selection or "").strip()
+    if famille == "totaux":
+        bas = sel.lower()
+        if bas.startswith(("over", "plus")):
+            return "Over"
+        if bas.startswith(("under", "moins")):
+            return "Under"
+        return None
+    if famille == "1x2":
+        if sel in ("1", "X", "2"):
+            return sel
+        bas = sel.lower()
+        if "nul" in bas or "draw" in bas or bas == "x":
+            return "X"
+        if equipes:
+            if score_equipe(sel, equipes[0]) >= 0.8:
+                return "1"
+            if score_equipe(sel, equipes[1]) >= 0.8:
+                return "2"
+        return None
+    return sel or None
+
+
+def bankroll_courante(detections: list[Detection]) -> float:
+    """Bankroll paper : 1 000 € + profits réalisés (plancher 100 €).
+
+    Le Kelly se calcule sur la bankroll courante, pas sur un capital
+    figé — sinon les mises ne reflètent ni les gains ni les pertes
+    paper (critique §C7 de docs/CRITIQUE.md). L'appelant filtre par
+    phase : la bankroll officielle ne dépend que des paris officiels.
+    """
+    profits = sum(d.profit_paper or 0.0 for d in detections)
+    return max(100.0, BANKROLL_PAPER + profits)
 
 
 def _prix(releve: Releve) -> float:
@@ -140,7 +213,6 @@ def references_polymarket(releves: list[Releve]) -> dict[str, dict]:
         for marche, mrels in par_marche.items():
             sels = {normaliser_nom(r.selection) for r in mrels}
             if equipes and len(mrels) == 2 and len(sels) == 2:
-                noms = [normaliser_nom(equipes[0]), normaliser_nom(equipes[1])]
                 if all(any(score_equipe(r.selection, e) >= 0.8 for e in equipes)
                        for r in mrels) and "spread" not in marche.lower():
                     probs = _normaliser_probs([_prix(r) for r in mrels])
@@ -222,46 +294,54 @@ def _age_reference_s(ref: dict, maintenant: datetime | None = None) -> float | N
     return max(0.0, (maintenant - t).total_seconds())
 
 
-def _p_reference(ref: dict, famille: str, releve_kambi: Releve,
+def _p_reference(ref: dict, famille: str, releve_book: Releve,
                  inverse: bool) -> float | None:
-    """Probabilité de référence pour une sélection Kambi donnée."""
+    """Probabilité de référence pour une sélection canonique donnée."""
     if famille == "1x2" and ref.get("1x2"):
-        cle = releve_kambi.selection
+        cle = releve_book.selection
         if inverse and cle in ("1", "2"):
             cle = "2" if cle == "1" else "1"
         return ref["1x2"].get(cle)
     if famille == "moneyline" and ref.get("moneyline"):
         for nom, p in ref["moneyline"].items():
-            if score_equipe(releve_kambi.selection, nom) >= 0.8:
+            if score_equipe(releve_book.selection, nom) >= 0.8:
                 return p
         return None
-    if famille == "totaux" and releve_kambi.ligne is not None:
-        tot = ref.get("totaux", {}).get(float(releve_kambi.ligne))
+    if famille == "totaux" and releve_book.ligne is not None:
+        tot = ref.get("totaux", {}).get(float(releve_book.ligne))
         if tot:
-            return tot.get(releve_kambi.selection)
+            return tot.get(releve_book.selection)
     return None
 
 
-def detections_pour_appariement(releves_kambi: list[Releve], ref: dict,
+def detections_pour_appariement(releves_book: list[Releve], ref: dict,
                                inverse: bool, nom_evenement: str,
                                debut: str | None,
                                deja_mise: dict[str, float],
                                source_ref: str = "polymarket",
                                evenement_ref: str | None = None,
                                bankroll: float = BANKROLL_PAPER,
-                               maintenant: datetime | None = None) -> list[Detection]:
+                               maintenant: datetime | None = None,
+                               book: str = "kambi") -> list[Detection]:
     """Détections S1/S4 pour un événement apparié (toutes journalisées)."""
     out: list[Detection] = []
     liq = ref.get("liquidite_min")
     age = _age_reference_s(ref, maintenant)
-    for r in releves_kambi:
-        famille = _FAMILLES.get(r.marche)
+    equipes = extraire_equipes(nom_evenement)
+    for r in releves_book:
+        famille = famille_marche(book, r.marche)
         if famille is None:
             continue
-        p = _p_reference(ref, famille, r, inverse)
+        selection = _selection_canonique(famille, r.selection, equipes)
+        if selection is None:
+            continue
+        canonique = Releve(source=r.source, evenement_id=r.evenement_id,
+                           evenement=r.evenement, marche=r.marche,
+                           selection=selection, cote=r.cote, ligne=r.ligne)
+        p = _p_reference(ref, famille, canonique, inverse)
         if p is None:
             continue
-        ev_id = f"kambi:{r.evenement_id}"
+        ev_id = f"{book}:{r.evenement_id}"
         for strategie, signal in (("S1", signal_value), ("S4", signal_longshot)):
             dec = signal(r.cote, p)
             motif = dec.motif
@@ -284,7 +364,7 @@ def detections_pour_appariement(releves_kambi: list[Releve], ref: dict,
                 marche_det += f"@{r.ligne:g}"
             out.append(Detection(
                 strategie=strategie, evenement=ev_id,
-                marche=marche_det, selection=r.selection,
+                marche=marche_det, selection=selection,
                 cote_prise=r.cote, p_reference=round(p, 6),
                 debut_evenement=debut,
                 cote_reference=round(1.0 / p, 4) if p > 0 else None,
@@ -349,65 +429,92 @@ def detections_turf(participants: list[dict], evenement_id: str,
     return out
 
 
-def _lire_archive(chemin: Path) -> list[Releve]:
-    if not chemin.exists():
-        return []
-    out = []
-    for ligne in chemin.read_text(encoding="utf-8").splitlines():
-        if ligne.strip():
-            out.append(Releve(**json.loads(ligne)))
-    return out
+def _instant(brut: str | None) -> datetime | None:
+    if not brut:
+        return None
+    try:
+        return datetime.fromisoformat(str(brut).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+
+
+def _derniers_par_selection(rels: list[Releve], debut: datetime,
+                            famille: str,
+                            equipes: tuple[str, str] | None) -> dict[str, Releve]:
+    """Dernier relevé de chaque sélection canonique, strictement avant le début."""
+    derniers: dict[str, Releve] = {}
+    for r in rels:
+        t = _instant(r.releve_le)
+        if t is None or t >= debut:
+            continue
+        selection = _selection_canonique(famille, r.selection, equipes)
+        if selection is None:
+            continue
+        actuel = derniers.get(selection)
+        if actuel is None or _instant(actuel.releve_le) < t:
+            derniers[selection] = r
+    return derniers
+
+
+_ORDRES = {"1x2": ["1", "X", "2"], "totaux": ["Over", "Under"]}
 
 
 def capturer_clotures(detections: list[Detection], archive: list[Releve],
                       maintenant: datetime | None = None) -> int:
     """Remplit cotes_cloture des détections dont l'événement a commencé.
 
-    Clôture = dernier relevé OPEN de l'archive avant le début, pour le
-    marché complet (toutes sélections, pour le devig). Rend le nombre
-    de détections enrichies. Ne touche pas aux détections déjà closes.
+    Clôture = dernier relevé OPEN de chaque sélection avant le début,
+    marché COMPLET exigé (toutes les issues de la famille, pour le
+    devig) et archive ayant vu l'événement dans les 2 h avant le
+    début (sinon le « dernier prix » peut décrire un marché mort
+    depuis des jours). Rend le nombre de détections enrichies.
     """
     maintenant = maintenant or datetime.now(timezone.utc)
     par_cle: dict[tuple, list[Releve]] = defaultdict(list)
+    noms: dict[tuple, str] = {}
     for r in archive:
-        if r.source.startswith("kambi"):
-            par_cle[(r.evenement_id, r.marche)].append(r)
+        book = r.source.split(":", 1)[0]
+        par_cle[(book, r.evenement_id, r.marche)].append(r)
+        noms[(book, r.evenement_id)] = r.evenement
     n = 0
     for d in detections:
         if d.cotes_cloture is not None or not d.debut_evenement:
             continue
-        try:
-            debut = datetime.fromisoformat(d.debut_evenement.replace("Z", "+00:00"))
-        except ValueError:
+        debut = _instant(d.debut_evenement)
+        if debut is None or debut > maintenant:
             continue
-        if debut > maintenant:
-            continue
-        marche_kambi = d.marche.split(":", 1)[-1]
+        book, _, ev_id = d.evenement.partition(":")
+        marche_book = d.marche.split(":", 1)[-1]
         ligne_cible = None
-        if "@" in marche_kambi:
-            marche_kambi, _, ligne_txt = marche_kambi.partition("@")
-            ligne_cible = float(ligne_txt)
-        ev_id = d.evenement.split(":", 1)[-1]
-        rels = [r for r in par_cle.get((ev_id, marche_kambi), [])
-                if r.statut == "OPEN" and r.releve_le < debut.isoformat()
-                and (ligne_cible is None or r.ligne == ligne_cible)]
+        if "@" in marche_book:
+            marche_book, _, ligne_txt = marche_book.partition("@")
+            try:
+                ligne_cible = float(ligne_txt)
+            except ValueError:
+                continue
+        rels = [r for r in par_cle.get((book, ev_id, marche_book), [])
+                if ligne_cible is None or r.ligne == ligne_cible]
         if not rels:
             continue
-        dernier = max(r.releve_le for r in rels)
-        # Marché complet au dernier instantané (même ligne pour les totaux).
-        # Un 1X2 à 2 issues (sélection suspendue absente) donnerait un
-        # devig faux : on exige le nombre d'issues de la famille.
-        instantane = [r for r in rels if r.releve_le == dernier]
-        selections = [r.selection for r in instantane]
         famille = d.marche.split(":", 1)[0]
-        attendues = {"1x2": {"1", "X", "2"}}.get(famille)
-        if attendues is not None and set(selections) != attendues:
+        equipes = extraire_equipes(noms.get((book, ev_id), ""))
+        derniers = _derniers_par_selection(rels, debut, famille, equipes)
+        attendues = {"1x2": {"1", "X", "2"}, "totaux": {"Over", "Under"}}.get(famille)
+        if attendues is not None and set(derniers) != attendues:
             continue
-        if d.selection not in selections or len(instantane) < 2:
+        if famille == "moneyline" and len(derniers) != 2:
             continue
-        d.cotes_cloture = [r.cote for r in instantane]
-        d.indice_cloture = selections.index(d.selection)
-        d.cloture_lue_le = dernier
+        if d.selection not in derniers:
+            continue
+        if any(r.statut != "OPEN" for r in derniers.values()):
+            continue            # marché suspendu à la clôture : pas de clôture propre
+        dernier_t = max(_instant(r.releve_le) for r in derniers.values())
+        if dernier_t < debut - timedelta(hours=RECENCE_CLOTURE_H):
+            continue            # archive aveugle près du début : clôture non fiable
+        ordre = _ORDRES.get(famille) or list(derniers)
+        d.cotes_cloture = [derniers[s].cote for s in ordre]
+        d.indice_cloture = ordre.index(d.selection)
+        d.cloture_lue_le = max(r.releve_le for r in derniers.values())
         n += 1
     return n
 
@@ -415,19 +522,22 @@ def capturer_clotures(detections: list[Detection], archive: list[Releve],
 def capturer_clotures_reference(detections: list[Detection], archive: list[Releve],
                                 maintenant: datetime | None = None) -> int:
     """Remplit p_cloture_reference : probabilité juste de la sélection à
-    la clôture de la RÉFÉRENCE (dernier instantané avant le début).
+    la clôture de la RÉFÉRENCE (dernier état connu avant le début).
 
     C'est le critère CLV principal (docs/CRITIQUE.md §C1) : battre la
-    clôture du book visé ne suffit pas. La correspondance inverse
-    (domicile/extérieur) est redéduite des noms d'événements archive.
+    clôture du book visé ne suffit pas. L'état de clôture est construit
+    par sélection (dernier relevé de chaque marché/sélection avant le
+    début), compatible avec la déduplication de l'archive. La
+    correspondance inverse (domicile/extérieur) est redéduite des noms
+    d'événements archive.
     """
     maintenant = maintenant or datetime.now(timezone.utc)
     par_source: dict[str, list[Releve]] = defaultdict(list)
     for r in archive:
         if r.source in ("polymarket", "pinnacle"):
             par_source[r.source].append(r)
-    noms_kambi = {r.evenement_id: r.evenement for r in archive
-                  if r.source.startswith("kambi")}
+    noms_book = {(r.source.split(":", 1)[0], r.evenement_id): r.evenement
+                 for r in archive if r.source not in ("polymarket", "pinnacle", "pmu")}
     noms_ref = {r.evenement_id: r.evenement for r in archive
                 if r.source in ("polymarket", "pinnacle")}
     n = 0
@@ -435,27 +545,34 @@ def capturer_clotures_reference(detections: list[Detection], archive: list[Relev
         if d.p_cloture_reference is not None or not d.debut_evenement \
                 or not d.evenement_reference:
             continue
-        try:
-            debut = datetime.fromisoformat(d.debut_evenement.replace("Z", "+00:00"))
-        except ValueError:
-            continue
-        if debut > maintenant:
+        debut = _instant(d.debut_evenement)
+        if debut is None or debut > maintenant:
             continue
         rels = [r for r in par_source.get(d.reference_source, [])
-                if r.evenement_id == d.evenement_reference
-                and r.releve_le < debut.isoformat()]
+                if r.evenement_id == d.evenement_reference]
         if not rels:
             continue
-        dernier = max(r.releve_le for r in rels)
-        instantane = [r for r in rels if r.releve_le == dernier]
+        # État cumulatif : dernier relevé de chaque (marché, sélection, ligne)
+        etat: dict[tuple, Releve] = {}
+        for r in rels:
+            t = _instant(r.releve_le)
+            if t is None or t >= debut:
+                continue
+            cle = (r.marche, r.selection, r.ligne)
+            actuel = etat.get(cle)
+            if actuel is None or _instant(actuel.releve_le) < t:
+                etat[cle] = r
+        if not etat:
+            continue
+        instantane = list(etat.values())
         if d.reference_source == "pinnacle":
             ref = references_pinnacle(instantane).get(d.evenement_reference)
         else:
             ref = references_polymarket(instantane).get(d.evenement_reference)
         if not ref:
             continue
-        ev_kambi = d.evenement.split(":", 1)[-1]
-        _, inverse = score_evenements(noms_kambi.get(ev_kambi, ""),
+        book, _, ev_book = d.evenement.partition(":")
+        _, inverse = score_evenements(noms_book.get((book, ev_book), ""),
                                       noms_ref.get(d.evenement_reference, ""))
         famille = d.marche.split(":", 1)[0]
         ligne = None
@@ -464,80 +581,181 @@ def capturer_clotures_reference(detections: list[Detection], archive: list[Relev
                 ligne = float(d.marche.rsplit("@", 1)[1])
             except ValueError:
                 ligne = None
-        faux = Releve(source="kambi:x", evenement_id=ev_kambi, evenement="",
+        faux = Releve(source=f"{book}:x", evenement_id=ev_book, evenement="",
                       marche="", selection=d.selection, cote=d.cote_prise,
                       ligne=ligne)
         p = _p_reference(ref, famille, faux, inverse)
         if p is None:
             continue
         d.p_cloture_reference = round(p, 6)
-        d.cloture_reference_lue_le = dernier
+        d.cloture_reference_lue_le = max(r.releve_le for r in instantane)
         n += 1
     return n
 
 
-def _reecrire_journal(journal: Journal, detections: list[Detection]) -> None:
-    tmp = journal.chemin.with_suffix(".tmp")
-    with tmp.open("w", encoding="utf-8") as f:
-        for d in detections:
-            f.write(json.dumps(_asdict(d), ensure_ascii=False) + "\n")
-    tmp.replace(journal.chemin)
+def _profondeur_utile(rels_listview: list[Releve], ref: dict) -> bool:
+    """True si la référence couvre un marché absent du listView Kambi.
 
-
-def _asdict(d: Detection) -> dict:
-    from dataclasses import asdict
-    return asdict(d)
+    Les lignes de totaux alternatives de la référence ne déclenchent
+    pas la profondeur : le listView donne la ligne principale, et un
+    appel par événement pour des lignes secondaires coûterait plus de
+    temps de passage qu'elles ne rapportent de détections.
+    """
+    familles_couvertes: set[str] = set()
+    for r in rels_listview:
+        famille = famille_marche("kambi", r.marche)
+        if famille:
+            familles_couvertes.add(famille)
+    if ref.get("1x2") and "1x2" not in familles_couvertes:
+        return True
+    if ref.get("moneyline") and "moneyline" not in familles_couvertes:
+        return True
+    if ref.get("totaux") and "totaux" not in familles_couvertes:
+        return True
+    return False
 
 
 def _cle_detection(d: Detection) -> tuple:
     return (d.strategie, d.evenement, d.marche, d.selection)
 
 
+def _ecrire_rejets(rejets: list[dict], source: str, chemin: Path) -> None:
+    if not rejets:
+        return
+    chemin.parent.mkdir(parents=True, exist_ok=True)
+    horodatage = maintenant_iso()
+    with chemin.open("a", encoding="utf-8") as f:
+        for rejet in rejets:
+            f.write(json.dumps({"le": horodatage, "source": source, **rejet},
+                               ensure_ascii=False) + "\n")
+
+
+def _collecter_books(ouvrir, resume: dict, archive: Path,
+                     chemin_rejets: Path) -> dict[str, list[Releve]]:
+    """Collecte les books FR jouables disponibles. {book: relevés}."""
+    books: dict[str, list[Releve]] = {}
+
+    def _enregistrer(book: str, releves: list[Releve]) -> None:
+        # Seuls les relevés sains alimentent appariement et détections :
+        # un relevé aberrant rejeté à l'écriture ne doit pas produire
+        # de détection (ni planter le journal).
+        valides, rejets = filtrer_releves(releves)
+        if book != "kambi":
+            # Périmètre de mesure : les books FR exposent des milliers
+            # de marchés annexes (props, handicaps) qu'aucune stratégie
+            # ne lit ; les archiver gonflerait l'archive sans rien
+            # mesurer. On ne garde que les familles comparables.
+            gardes = [r for r in valides if famille_marche(book, r.marche)]
+            if len(gardes) < len(valides):
+                resume.setdefault("hors_perimetre", {})[book] = \
+                    len(valides) - len(gardes)
+            valides = gardes
+        stats = ecrire_releves_stats(valides, archive)
+        # Volume de santé = relevés collectés (avant déduplication) :
+        # le nombre écrit chute mécaniquement quand les prix sont
+        # stables, ce n'est pas une panne de source.
+        resume["releves"][book] = len(valides)
+        resume.setdefault("releves_ecrits", {})[book] = stats["ecrits"]
+        if stats["doublons"]:
+            resume.setdefault("doublons_archive", {})[book] = stats["doublons"]
+        if rejets:
+            resume.setdefault("rejets", {})[book] = len(rejets)
+            _ecrire_rejets(rejets, book, chemin_rejets)
+        books[book] = valides
+
+    try:
+        _enregistrer("kambi", kambi.collecter_multi("pmusportsfr", ouvrir=ouvrir))
+    except CollecteError as e:
+        resume["erreurs"]["kambi"] = str(e)
+    # Books FR supplémentaires : adaptateurs optionnels (présents quand
+    # leur voie d'accès propre est établie, voir FOURNISSEURS_COTES.md).
+    books_fr = ["winamax", "unibet"] + (["betclic"] if BETCLIC_POST_VALIDE else [])
+    for book in books_fr:
+        try:
+            module = __import__(f"muse_paris.collecte.{book}", fromlist=["collecter"])
+        except ImportError:
+            continue
+        try:
+            _enregistrer(book, module.collecter(ouvrir=ouvrir))
+        except CollecteError as e:
+            resume["erreurs"][book] = str(e)
+    return books
+
+
 def passage(archive: str | Path = "data/releves.jsonl",
             journal_chemin: str | Path = "data/journal.jsonl",
             profondeur: bool = True, ouvrir=None,
-            avec_pinnacle: bool = True, avec_resultats: bool = True) -> dict:
+            avec_pinnacle: bool = True, avec_resultats: bool = True,
+            phase: str = "test") -> dict:
     """Un passage complet. Rend le résumé chiffré du cycle."""
     archive, journal_chemin = Path(archive), Path(journal_chemin)
+    chemin_rejets = archive.parent / "rejets.jsonl"
     resume: dict = {"releves": {}, "erreurs": {}, "appariements": {},
                     "detections": 0, "prises": 0, "clotures": 0,
                     "clotures_reference": 0, "doublons_ignores": 0,
-                    "profondeur_evenements": 0, "detections_par_strategie": {}}
-    rel_kambi: list[Releve] = []
+                    "profondeur_evenements": 0, "detections_par_strategie": {},
+                    "phase": phase}
+    books = _collecter_books(ouvrir, resume, archive, chemin_rejets)
+    rel_kambi = books.get("kambi", [])
     rel_poly: list[Releve] = []
     rel_pinn: list[Releve] = []
     detail_pmu: dict | None = None
-    try:
-        rel_kambi = kambi.collecter_multi("pmusportsfr", ouvrir=ouvrir)
-        resume["releves"]["kambi"] = ecrire_releves(rel_kambi, archive)
-    except CollecteError as e:
-        resume["erreurs"]["kambi"] = str(e)
+
+    def _enregistrer(source: str, releves: list[Releve]) -> list[Releve]:
+        valides, rejets = filtrer_releves(releves)
+        stats = ecrire_releves_stats(valides, archive)
+        resume["releves"][source] = len(valides)
+        resume.setdefault("releves_ecrits", {})[source] = stats["ecrits"]
+        if stats["doublons"]:
+            resume.setdefault("doublons_archive", {})[source] = stats["doublons"]
+        if rejets:
+            resume.setdefault("rejets", {})[source] = len(rejets)
+            _ecrire_rejets(rejets, source, chemin_rejets)
+        return valides
+
     if avec_pinnacle:
         try:
             from .collecte import pinnacle
-            rel_pinn = pinnacle.collecter_multi(ouvrir=ouvrir, periodes=(0,))
-            resume["releves"]["pinnacle"] = ecrire_releves(rel_pinn, archive)
+            compteur: Counter = Counter()
+            vus_ev: set[str] = set()
+            for r in rel_kambi:
+                if r.evenement_id not in vus_ev:
+                    vus_ev.add(r.evenement_id)
+                    compteur[r.extra.get("chemin") or ""] += 1
+            ligues = pinnacle.ligues_pour_chemins(dict(compteur))
+            if any(c.startswith("tennis/") for c in compteur):
+                try:
+                    ligues += [l for l in pinnacle.ligues_tennis(ouvrir=ouvrir)
+                               if l not in ligues]
+                except CollecteError as e:
+                    resume["erreurs"]["pinnacle_tennis"] = str(e)
+            resume["ligues_pinnacle"] = len(ligues)
+            rel_pinn = _enregistrer("pinnacle", pinnacle.collecter_multi(ligues, ouvrir=ouvrir, periodes=(0,)))
         except CollecteError as e:
             resume["erreurs"]["pinnacle"] = str(e)
     try:
-        rel_poly = polymarket.collecter(limite=50, pages=2, ouvrir=ouvrir)
-        resume["releves"]["polymarket"] = ecrire_releves(rel_poly, archive)
+        rel_poly = _enregistrer("polymarket", polymarket.collecter(limite=50, pages=3, ouvrir=ouvrir))
     except CollecteError as e:
         resume["erreurs"]["polymarket"] = str(e)
     try:
         detail_pmu = pmu.collecter_prochaine_detaille(ouvrir=ouvrir)
-        resume["releves"]["pmu"] = ecrire_releves(detail_pmu["releves"], archive)
+        detail_pmu["releves"] = _enregistrer("pmu", detail_pmu["releves"])
+        if detail_pmu.get("sans_course"):
+            resume.setdefault("sources_sans_activite", []).append("pmu")
     except CollecteError as e:
         resume["erreurs"]["pmu"] = str(e)
 
     journal = Journal(journal_chemin)
-    existantes = journal.lire()
+    existantes = [d for d in journal.lire() if d.phase == phase]
+    if journal.lignes_illibles:
+        resume["journal_lignes_illibles"] = journal.lignes_illibles
     bankroll = bankroll_courante(existantes)
     resume["bankroll_paper"] = round(bankroll, 2)
     deja_mise: dict[str, float] = defaultdict(float)
-    # Déduplication (critique §C2) : même opportunité à cote inchangée
-    # déjà journalisée -> ignorée ; pari déjà pris sur la sélection ->
-    # toute nouvelle prise devient un rejet « doublon ».
+    # Déduplication (critique §C2), dans la phase du passage : même
+    # opportunité à cote inchangée déjà journalisée -> ignorée ; pari
+    # déjà pris sur la sélection -> toute nouvelle prise devient un
+    # rejet « doublon ».
     vues: dict[tuple, float] = {}
     prises_cles: set[tuple] = set()
     for d in existantes:
@@ -547,7 +765,9 @@ def passage(archive: str | Path = "data/releves.jsonl",
             prises_cles.add(_cle_detection(d))
 
     def journaliser(dets: list[Detection]) -> None:
+        lot: list[Detection] = []
         for d in dets:
+            d.phase = phase
             cle = _cle_detection(d)
             if vues.get(cle) == d.cote_prise:
                 resume["doublons_ignores"] += 1
@@ -559,69 +779,92 @@ def passage(archive: str | Path = "data/releves.jsonl",
             vues[cle] = d.cote_prise
             if d.prise:
                 prises_cles.add(cle)
-            journal.ajouter(d)
+            lot.append(d)
             resume["detections"] += 1
             resume["prises"] += 1 if d.prise else 0
             s = resume["detections_par_strategie"]
             s[d.strategie] = s.get(d.strategie, 0) + 1
+        journal.ajouter_lot(lot)
 
-    par_kambi: dict[str, list[Releve]] = defaultdict(list)
-    for r in rel_kambi:
-        par_kambi[r.evenement_id].append(r)
-
-    # Référence prioritaire Pinnacle, repli Polymarket par événement.
     refs_pinn = references_pinnacle(rel_pinn) if rel_pinn else {}
     refs_poly = references_polymarket(rel_poly) if rel_poly else {}
-    appariements: dict[str, tuple] = {}   # ev_kambi -> (app, source, ref)
-    if rel_kambi and rel_pinn:
-        corr = apparier(rel_kambi, rel_pinn)
-        resume["appariements"]["pinnacle"] = len(corr.appariements)
-        for app in corr.appariements:
-            appariements[app.evenement_a] = (app, "pinnacle",
-                                             refs_pinn.get(app.evenement_b, {}))
-    if rel_kambi and rel_poly:
-        corr = apparier(rel_kambi, rel_poly)
-        resume["appariements"]["polymarket"] = len(corr.appariements)
-        resume["non_apparies_kambi"] = len(corr.non_apparies_a)
-        for app in corr.appariements:
-            appariements.setdefault(app.evenement_a,
-                                    (app, "polymarket",
-                                     refs_poly.get(app.evenement_b, {})))
-    resume["evenements_kambi"] = len(par_kambi)
-    resume["couverture_appariement"] = (
-        round(len(appariements) / len(par_kambi), 3) if par_kambi else None)
-
     maintenant = datetime.now(timezone.utc)
     resume["evenements_commences_ignores"] = 0
-    for ev_kambi, (app, source, ref) in appariements.items():
-        rels = list(par_kambi[ev_kambi])
-        # Stratégies pré-match : un événement déjà commencé n'est pas
-        # une opportunité S1/S4 (les prix live relèvent d'une autre
-        # stratégie, non pré-enregistrée — critique §C18).
-        debut_ev = rels[0].debut_evenement if rels else None
-        if debut_ev:
-            try:
-                if datetime.fromisoformat(debut_ev.replace("Z", "+00:00")) <= maintenant:
-                    resume["evenements_commences_ignores"] += 1
-                    continue
-            except ValueError:
-                pass
-        if profondeur:
-            try:
-                detail = kambi.collecter_evenement(
-                    "pmusportsfr", ev_kambi, ouvrir=ouvrir)
-                if detail:
-                    ecrire_releves(detail, archive)
-                    rels = detail
-                    resume["profondeur_evenements"] += 1
-            except CollecteError:
-                pass        # le listView suffit pour ce passage
-        dets = detections_pour_appariement(
-            rels, ref, app.inverse, app.nom_a,
-            rels[0].debut_evenement if rels else None, deja_mise,
-            source_ref=source, evenement_ref=app.evenement_b,
-            bankroll=bankroll)
-        journaliser(dets)
+
+    for book, rel_book in books.items():
+        par_book: dict[str, list[Releve]] = defaultdict(list)
+        for r in rel_book:
+            par_book[r.evenement_id].append(r)
+        # Référence prioritaire Pinnacle, repli Polymarket par événement.
+        appariements: dict[str, tuple] = {}
+        detail: dict = {}
+        if rel_book and rel_pinn:
+            corr = apparier(rel_book, rel_pinn)
+            detail["pinnacle"] = len(corr.appariements)
+            for app in corr.appariements:
+                appariements[app.evenement_a] = (app, "pinnacle",
+                                                 refs_pinn.get(app.evenement_b, {}))
+        if rel_book and rel_poly:
+            corr = apparier(rel_book, rel_poly)
+            detail["polymarket"] = len(corr.appariements)
+            for app in corr.appariements:
+                appariements.setdefault(app.evenement_a,
+                                        (app, "polymarket",
+                                         refs_poly.get(app.evenement_b, {})))
+        detail["evenements"] = len(par_book)
+        detail["couverture"] = (round(len(appariements) / len(par_book), 3)
+                                if par_book else None)
+        # Couverture par chemin de ligue (biais de sélection mesuré, §C4)
+        chemins_ev = {ev: (rels[0].extra.get("chemin") or "?")
+                      for ev, rels in par_book.items()}
+        par_chemin: dict[str, list[int]] = defaultdict(lambda: [0, 0])
+        for ev, chemin in chemins_ev.items():
+            par_chemin[chemin][1] += 1
+            if ev in appariements:
+                par_chemin[chemin][0] += 1
+        detail["couverture_par_chemin"] = {
+            c: f"{a}/{t}" for c, (a, t) in sorted(par_chemin.items())
+            if t >= 3}
+        resume["appariements"][book] = detail
+        if book == "kambi":
+            resume["evenements_kambi"] = len(par_book)
+            resume["couverture_appariement"] = detail["couverture"]
+
+        depth_releves: list[Releve] = []
+        for ev_book, (app, source, ref) in appariements.items():
+            rels = list(par_book[ev_book])
+            # Stratégies pré-match : un événement déjà commencé n'est pas
+            # une opportunité S1/S4 (les prix live relèvent d'une autre
+            # stratégie, non pré-enregistrée — critique §C18).
+            debut_ev = rels[0].debut_evenement if rels else None
+            debut_dt = _instant(debut_ev)
+            if debut_dt is not None and debut_dt <= maintenant:
+                resume["evenements_commences_ignores"] += 1
+                continue
+            if profondeur and book == "kambi" and _profondeur_utile(rels, ref):
+                # Profondeur seulement si le listView ne couvre pas un
+                # marché de la référence : avec ~160 événements appariés,
+                # un appel systématique par événement dépasserait le
+                # budget du passage (15 min) sans rien mesurer de plus.
+                try:
+                    detail_k = kambi.collecter_evenement(
+                        "pmusportsfr", ev_book, ouvrir=ouvrir)
+                    if detail_k:
+                        # Écriture différée en un lot (fsync + état de
+                        # déduplication une fois, pas par événement).
+                        depth_releves.extend(detail_k)
+                        rels = detail_k
+                        resume["profondeur_evenements"] += 1
+                except CollecteError:
+                    pass        # le listView suffit pour ce passage
+            dets = detections_pour_appariement(
+                rels, ref, app.inverse, app.nom_a,
+                rels[0].debut_evenement if rels else None, deja_mise,
+                source_ref=source, evenement_ref=app.evenement_b,
+                bankroll=bankroll, book=book)
+            journaliser(dets)
+        if depth_releves:
+            ecrire_releves(depth_releves, archive)
 
     # S3 turf : prochaine course, modèle vs rapports probables.
     if detail_pmu and detail_pmu.get("participants"):
@@ -638,38 +881,48 @@ def passage(archive: str | Path = "data/releves.jsonl",
         journaliser(dets)
         resume["turf_course"] = detail_pmu["evenement_id"]
 
-    # S2 steam : sur l'archive complète (référence prioritaire).
+    # Archive récente : une seule lecture fenêtrée pour S2, clôtures, résultats.
+    archive_recente = lire_releves(archive, fenetre_jours=FENETRE_ARCHIVE_JOURS)
+
+    # S2 steam : sur l'archive récente, par book (référence prioritaire).
     try:
         from .steam import cles_journalisees, detecter_steam
-        archive_complete = _lire_archive(archive)
-        rel_k_arch = [r for r in archive_complete if r.source.startswith("kambi")]
-        for source, rels_ref in (("pinnacle", [r for r in archive_complete
-                                               if r.source == "pinnacle"]),
-                                 ("polymarket", [r for r in archive_complete
-                                                 if r.source == "polymarket"])):
-            if not rels_ref:
-                continue
-            dets = detecter_steam(rel_k_arch, rels_ref, source_ref=source,
-                                  deja_journalisees=cles_journalisees(journal.lire()),
-                                  deja_mise=deja_mise)
-            journaliser(dets)
+        cles = cles_journalisees(journal.lire())
+        for book in books:
+            rel_book_arch = [r for r in archive_recente
+                             if r.source.split(":", 1)[0] == book]
+            for source, rels_ref in (("pinnacle", [r for r in archive_recente
+                                                   if r.source == "pinnacle"]),
+                                     ("polymarket", [r for r in archive_recente
+                                                     if r.source == "polymarket"])):
+                if not rels_ref or not rel_book_arch:
+                    continue
+                dets = detecter_steam(rel_book_arch, rels_ref, source_ref=source,
+                                      deja_journalisees=cles,
+                                      deja_mise=deja_mise, book=book,
+                                      bankroll=bankroll)
+                journaliser(dets)
     except Exception as e:      # S2 ne doit jamais casser le passage
         resume["erreurs"]["steam"] = f"{type(e).__name__}: {e}"
 
     detections = journal.lire()
-    archive_complete = _lire_archive(archive)
-    n_clot = capturer_clotures(detections, archive_complete)
-    n_clot_ref = capturer_clotures_reference(detections, archive_complete)
+    phase_dets = [d for d in detections if d.phase == phase]
+    n_clot = capturer_clotures(phase_dets, archive_recente)
+    n_clot_ref = capturer_clotures_reference(phase_dets, archive_recente)
     if n_clot or n_clot_ref:
-        _reecrire_journal(journal, detections)
+        journal.ecrire_tout(detections)
     resume["clotures"] = n_clot
     resume["clotures_reference"] = n_clot_ref
 
     if avec_resultats:
         try:
             from .resultats import passage_resultats
-            resume["resultats"] = passage_resultats(journal_chemin, archive,
-                                                    ouvrir=ouvrir)
+            # Résultats descriptifs : plafond bas par passage (les appels
+            # PMU/Polymarket sont lents, le rattachement peut attendre
+            # le passage suivant sans rien fausser).
+            resume["resultats"] = passage_resultats(
+                journal_chemin, archive, ouvrir=ouvrir, phase=phase,
+                archive_releves=archive_recente, max_appels=8)
         except Exception as e:
             resume["erreurs"]["resultats"] = f"{type(e).__name__}: {e}"
     resume["termine_le"] = maintenant_iso()
@@ -688,11 +941,14 @@ def main(argv: list[str] | None = None) -> int:
                     help="ne pas collecter la référence Pinnacle (guest)")
     ap.add_argument("--sans-resultats", action="store_true",
                     help="ne pas rattacher les résultats en fin de passage")
+    ap.add_argument("--phase", default="test", choices=["test", "officiel"],
+                    help="phase de comptage (défaut test ; officiel via le lanceur)")
     args = ap.parse_args(argv)
     resume = passage(args.archive, args.journal,
                      profondeur=not args.sans_profondeur,
                      avec_pinnacle=not args.sans_pinnacle,
-                     avec_resultats=not args.sans_resultats)
+                     avec_resultats=not args.sans_resultats,
+                     phase=args.phase)
     print(json.dumps(resume, ensure_ascii=False, indent=1))
     return 0
 

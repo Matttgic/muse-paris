@@ -36,15 +36,16 @@ from collections import defaultdict
 from datetime import datetime
 
 from .collecte.base import Releve
-from .correspondance import apparier, normaliser_nom, score_equipe
-from .cycle import _FAMILLES, LIQUIDITE_MIN, references_polymarket
+from .correspondance import apparier, extraire_equipes, normaliser_nom, score_equipe
+from .cycle import (LIQUIDITE_MIN, _selection_canonique, famille_marche,
+                    references_polymarket)
 from .journal import Detection
 from .kelly import mise as mise_kelly
 from .strategies import signal_steam
 
 CHUTE_MIN = 0.04          # pré-enregistré (docs/STRATEGIES.md)
 FENETRE_MAX_MIN = 60.0
-BANKROLL_PAPER = 1000.0
+BANKROLL_PAPER = 1000.0   # défaut si l'appelant ne fournit pas la bankroll courante
 
 
 def _instant(iso: str) -> datetime | None:
@@ -55,21 +56,40 @@ def _instant(iso: str) -> datetime | None:
 
 
 def _series_reference(releves_ref: list[Releve], source: str) -> dict[str, list[tuple[str, dict]]]:
-    """{evenement_ref: [(releve_le, ref_dict), ...] triés} par instantané."""
-    par_instant: dict[tuple[str, str], list[Releve]] = defaultdict(list)
+    """{evenement_ref: [(releve_le, ref_dict), ...] triés} par instantané.
+
+    État cumulatif : à chaque instant, on met à jour le dernier relevé
+    connu de chaque (marché, sélection, ligne) et on reconstruit la
+    référence depuis l'état complet. Indispensable depuis la
+    déduplication de l'archive (un prix inchangé n'est pas réécrit :
+    l'instantané brut serait partiel et le 1X2 Polymarket, qui exige
+    ses 3 marchés binaires, disparaîtrait de la série).
+    """
+    par_ev: dict[str, list[Releve]] = defaultdict(list)
     for r in releves_ref:
-        par_instant[(r.evenement_id, r.releve_le)].append(r)
-    series: dict[str, list[tuple[str, dict]]] = defaultdict(list)
-    for (ev_id, releve_le), rels in par_instant.items():
-        if source == "polymarket":
-            ref = references_polymarket(rels).get(ev_id)
-        else:
-            from .cycle import references_pinnacle
-            ref = references_pinnacle(rels).get(ev_id)
-        if ref:
-            series[ev_id].append((releve_le, ref))
-    for ev_id in series:
-        series[ev_id].sort(key=lambda x: x[0])
+        par_ev[r.evenement_id].append(r)
+    series: dict[str, list[tuple[str, dict]]] = {}
+    for ev_id, rels in par_ev.items():
+        rels.sort(key=lambda r: r.releve_le)
+        etat: dict[tuple, Releve] = {}
+        snaps: list[tuple[str, dict]] = []
+        i = 0
+        while i < len(rels):
+            t = rels[i].releve_le
+            while i < len(rels) and rels[i].releve_le == t:
+                r = rels[i]
+                etat[(r.marche, r.selection, r.ligne)] = r
+                i += 1
+            instantane = list(etat.values())
+            if source == "polymarket":
+                ref = references_polymarket(instantane).get(ev_id)
+            else:
+                from .cycle import references_pinnacle
+                ref = references_pinnacle(instantane).get(ev_id)
+            if ref:
+                snaps.append((t, ref))
+        if snaps:
+            series[ev_id] = snaps
     return series
 
 
@@ -92,25 +112,35 @@ def _p_ref(ref: dict, famille: str, selection: str, ligne: float | None,
     return None
 
 
-def detecter_steam(releves_kambi: list[Releve], releves_ref: list[Releve],
+def detecter_steam(releves_book: list[Releve], releves_ref: list[Releve],
                    source_ref: str = "polymarket",
                    chute_min: float = CHUTE_MIN,
                    fenetre_max_min: float = FENETRE_MAX_MIN,
                    deja_journalisees: set[tuple] | None = None,
-                   deja_mise: dict[str, float] | None = None) -> list[Detection]:
-    """Détections S2 depuis l'archive. Fonction pure (hors journalisation)."""
+                   deja_mise: dict[str, float] | None = None,
+                   book: str = "kambi",
+                   bankroll: float = BANKROLL_PAPER) -> list[Detection]:
+    """Détections S2 depuis l'archive, pour un book. Fonction pure."""
     deja_journalisees = deja_journalisees or set()
     deja_mise = deja_mise if deja_mise is not None else defaultdict(float)
-    if not releves_kambi or not releves_ref:
+    if not releves_book or not releves_ref:
         return []
-    corr = apparier(releves_kambi, releves_ref)
+    corr = apparier(releves_book, releves_ref)
     series = _series_reference(releves_ref, source_ref)
-    par_kambi: dict[tuple, list[Releve]] = defaultdict(list)
-    for r in releves_kambi:
-        famille = _FAMILLES.get(r.marche)
-        if famille:
-            par_kambi[(r.evenement_id, famille, r.selection, r.ligne)].append(r)
-    for rels in par_kambi.values():
+    par_book: dict[tuple, list[Releve]] = defaultdict(list)
+    equipes_par_ev: dict[str, tuple[str, str] | None] = {}
+    for r in releves_book:
+        famille = famille_marche(book, r.marche)
+        if not famille:
+            continue
+        if r.evenement_id not in equipes_par_ev:
+            equipes_par_ev[r.evenement_id] = extraire_equipes(r.evenement)
+        selection = _selection_canonique(famille, r.selection,
+                                         equipes_par_ev[r.evenement_id])
+        if selection is None:
+            continue
+        par_book[(r.evenement_id, famille, selection, r.ligne)].append(r)
+    for rels in par_book.values():
         rels.sort(key=lambda r: r.releve_le)
 
     out: list[Detection] = []
@@ -119,11 +149,11 @@ def detecter_steam(releves_kambi: list[Releve], releves_ref: list[Releve],
         if len(snaps) < 2:
             continue
         debut = None
-        rels_ev = [r for r in releves_kambi if r.evenement_id == app.evenement_a]
+        rels_ev = [r for r in releves_book if r.evenement_id == app.evenement_a]
         if rels_ev:
             debut = rels_ev[0].debut_evenement
         # Sélections comparables pour cet événement
-        selections = {(fam, sel, ligne) for (ev, fam, sel, ligne) in par_kambi
+        selections = {(fam, sel, ligne) for (ev, fam, sel, ligne) in par_book
                       if ev == app.evenement_a}
         for famille, selection, ligne in sorted(selections, key=str):
             serie_p: list[tuple[str, float, float | None]] = []
@@ -142,12 +172,12 @@ def detecter_steam(releves_kambi: list[Releve], releves_ref: list[Releve],
                 debut_i = _instant(debut) if debut else None
                 if debut_i is not None and i1 >= debut_i:
                     continue
-                cle = ("S2", f"kambi:{app.evenement_a}", famille, selection,
+                cle = ("S2", f"{book}:{app.evenement_a}", famille, selection,
                        ligne, t1)
                 if cle in deja_journalisees:
                     continue
-                # Dernière cote Kambi connue à l'instant du mouvement
-                rels_k = [r for r in par_kambi[(app.evenement_a, famille, selection, ligne)]
+                # Dernière cote du book connue à l'instant du mouvement
+                rels_k = [r for r in par_book[(app.evenement_a, famille, selection, ligne)]
                           if r.releve_le <= t1]
                 if not rels_k:
                     continue
@@ -160,8 +190,8 @@ def detecter_steam(releves_kambi: list[Releve], releves_ref: list[Releve],
                     prise, motif = False, f"liquidité Polymarket faible ({liq:.0f})"
                 mise = 0.0
                 if prise:
-                    ev_id = f"kambi:{app.evenement_a}"
-                    mise = mise_kelly(rk.cote, p1, BANKROLL_PAPER,
+                    ev_id = f"{book}:{app.evenement_a}"
+                    mise = mise_kelly(rk.cote, p1, bankroll,
                                       deja_mise_evenement=deja_mise.get(ev_id, 0.0))
                     if mise <= 0:
                         prise, motif = False, "plafond événement atteint"
@@ -171,7 +201,7 @@ def detecter_steam(releves_kambi: list[Releve], releves_ref: list[Releve],
                 if ligne is not None:
                     marche_det += f"@{ligne:g}"
                 out.append(Detection(
-                    strategie="S2", evenement=f"kambi:{app.evenement_a}",
+                    strategie="S2", evenement=f"{book}:{app.evenement_a}",
                     marche=marche_det, selection=selection,
                     cote_prise=rk.cote, p_reference=round(p1, 6),
                     detecte_le=t1, debut_evenement=debut,

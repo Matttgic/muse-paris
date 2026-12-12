@@ -11,7 +11,7 @@ modifiée passe par ce document avant d'être considérée terminée —
 *qu'est-ce qui pourrait rendre ce résultat faux, quel test le
 prouverait, l'ai-je fait ?*
 
-Dernière passe complète : 2026-12-12 (v0.4).
+Dernière passe complète : 2026-12-12 (v0.5, audit pré-lancement).
 
 ---
 
@@ -325,6 +325,166 @@ commencé (collecte continue non lancée), donc aucune donnée de
 validation n'est perdue ; ce nettoyage est consigné ici pour qu'il
 ne devienne jamais une habitude silencieuse.
 
+## §C19 — Contamination du comptage par les passages de test (CRITIQUE — corrigé)
+
+**Critique.** Au 2026-12-12, le journal contenait 1 984 détections de
+mise au point, dont 4 prises S3. Lancer la collecte continue sur ce
+journal aurait : (1) compté des paris de test dans les n de
+validation, (2) bloqué les prises officielles correspondantes par la
+déduplication (« doublon »), (3) fait démarrer la bankroll officielle
+avec des profits de test. Après quelques semaines, impossible de
+démêler proprement. C'est le défaut typique qui ne se voit qu'après.
+
+**Correctif (v0.5).** Phase de comptage sur chaque détection
+(« test » par défaut, y compris les anciennes lignes), schéma
+versionné (`version_schema`), époque de lancement
+(`data/epoque.json` : début officiel, empreinte des paramètres,
+archive du journal de test, journal reparti vide). Déduplication,
+bankroll, clôtures, résultats et rapport sont filtrés par phase. Le
+lanceur officiel refuse de démarrer sans époque ou si l'empreinte des
+paramètres (`parametres.py`, lue depuis le code) a changé. Tests :
+`test_epoque_initialisation_et_verification`,
+`test_passage_phases_isolees`,
+`test_rapport_ne_compte_que_la_phase_officielle`.
+
+## §C20 — Archive : croissance illimitée et contamination silencieuse (MAJEURE — corrigé)
+
+**Critique.** Trois défauts d'archive, tous irréversibles une fois la
+collecte lancée : (1) chaque passage réécrivait ~13 000 relevés
+presque tous identiques (59 Mo après une poignée de passages de test)
+et le cycle relisait l'archive entière deux fois par passage — la
+durée de passage aurait dérivé pendant des semaines ; (2) un relevé
+aberrant (cote NaN — qui passait l'ancien `valider`, les comparaisons
+NaN étant fausses — cote 99 999, horodatage illisible) entrait dans
+l'archive ou plantait le passage ; (3) une ligne tronquée par un
+crash rendait `Journal.lire()` et `_lire_archive()` fatals pour
+toujours : la mesure serait morte sur un passage interrompu.
+
+**Correctif (v0.5).** Filtre de sanité avant écriture (rejets
+journalisés dans `data/rejets.jsonl`, jamais fatals, et les relevés
+rejetés n'alimentent ni l'appariement ni les détections) ;
+déduplication d'archive par état (un prix inchangé n'est pas réécrit,
+état écrit après fsync de l'archive) ; lecture tolérante partout
+(lignes corrompues sautées et comptées) ; lecture d'archive fenêtrée
+(21 jours) et unique par passage ; écritures fsyncées, réécritures
+atomiques. Conséquences assumées et traitées : les clôtures et la
+série S2 sont reconstruites par sélection (dernier état connu), pas
+par instantané complet — tests `test_cloture_par_selection_archive_dedoublonnee`,
+`test_steam_serie_cumulative_sur_instantanes_partiels`. Une clôture
+exige en plus que l'archive ait vu l'événement dans les 2 h avant le
+début (sinon le « dernier prix » peut être celui d'un marché mort).
+
+## §C21 — Couverture : le périmètre mesuré était minuscule (MAJEURE — corrigé, mesuré)
+
+**Critique.** §C4 acceptait le biais de sélection des appariés, mais
+son ampleur n'était pas mesurée par ligue : 15,6 % des événements
+Kambi appariés au 2026-12-12. Diagnostic : l'appariement n'était pas
+en cause (confiances Pinnacle ≥ 0,96, aucun quasi-appariement
+récupérable), c'étaient les 7 ligues Pinnacle de départ face aux
+~40 ligues Kambi. De plus l'archive ne stockait pas la ligue des
+événements Kambi : le biais par ligue était inobservable après coup.
+
+**Correctif (v0.5).** Le parseur Kambi stocke le chemin de ligue
+(termKeys) ; les ligues Pinnacle sont choisies par passage d'après
+les chemins Kambi présents (mapping vérifié par découverte, plafond
+48 ligues servies par volume décroissant, tennis découvert
+dynamiquement) ; le résumé de passage publie la couverture par
+chemin. Mesure réelle du 2026-12-12 (252 événements Kambi) :
+couverture union **15,6 % → 65,1 %** (Pinnacle seul 61,9 %, 156
+événements ; Polymarket 10,7 %). Passages d'endurance du même jour
+(plafond relevé à 48 ligues, correctif basket actif) : Kambi
+**71,9 % puis 68,9 %**, Winamax 47,4 % puis 44,6 % (409/361
+événements, beaucoup de ligues mineures sans équivalent Pinnacle),
+Unibet 65,7 % puis 64,7 %. Le basket a en plus révélé des noms
+sponsorisés (« Happy Casa Brindisi » vs « New Basket Brindisi ») :
+score par jeton distinctif partagé, avec garde anti-faux-positif
+(« Paris » ⊂ « Paris Saint Germain » ne suffit plus à apparier).
+Restent hors périmètre : les ligues au-delà du plafond, les
+événements sans équivalent Pinnacle (coupes mineures, AHL partiel),
+et les sports non couverts par la référence. Le périmètre reste
+celui des ligues couvertes par les deux sources — les verdicts
+doivent continuer à être lus ainsi.
+
+## §C22 — Exploitation continue : mourir en silence (MAJEURE — corrigé)
+
+**Critique.** Le lanceur v0.4 journalisait les échecs, mais rien ne
+détectait : un endpoint qui change de format (relevés faux mais
+nombreux), un disque qui se remplit (passages en échec en boucle),
+une archive corrompue par un crash (cf. §C20), ou la perte du journal
+(pas de sauvegarde). Sur des semaines, chaque défaillance silencieuse
+devient un biais de mesure indétectable.
+
+**Correctif (v0.5).** `data/sante.json` par source (dernier succès,
+échecs consécutifs, volumes) avec alertes dans le log dès 3 échecs
+ou une chute de volume > 80 % vs médiane ; sauvegarde gzip
+quotidienne du journal et de l'archive (rotation 7 jours) ; garde
+disque (passage sauté sous 500 Mo libres) ; reprise après crash
+testée (ligne tronquée tolérée, déduplication par phase). Tests :
+`test_sante_detecte_chute_de_volume_et_echecs`,
+`test_sauvegarde_quotidienne_et_rotation`,
+`test_lanceur_saute_passage_si_disque_plein`.
+
+**Endurance mesurée (2026-12-12, 3 passages réels + crash simulé).**
+Passage 1 : 25 min 58 s (avant optimisations). Optimisations :
+écriture du journal en lot (un fsync par lot), profondeur Kambi
+limitée aux familles absentes, résultats plafonnés à 8 appels,
+délais Pinnacle 3 s → 1,5 s et Unibet 5 s → 3,5 s, marchés hors
+périmètre des books FR filtrés avant archivage (Unibet : ~104 000
+relevés annexes écartés par passage). Passage 2 : 21 min 05 s.
+Crash simulé (`kill -9` en pleine collecte + lignes déchirées
+ajoutées au journal et à l'archive) : journal relu avec 1 ligne
+illisible comptée, verrou repris, passage 3 complet en
+**16 min 21 s**, 0 erreur, **0 prise en double** (52 prises,
+toutes clés uniques), la réécriture atomique du journal a éliminé
+la ligne déchirée. Cadence effective à retenir :
+`max(15 min, durée du passage)` ≈ 16-20 min. Archive : 141 Mo
+après les passages de test (le premier passage v0.5 réécrit tout
+une fois pour amorcer la déduplication ; ensuite seuls les prix
+changés s'écrivent — passage 3 : 160 relevés Kambi écrits sur
+1 426 collectés). La nuit, PMU sans course est journalisé « sans
+activité » (pas une panne) : sans cela, 3 fausses alertes par nuit
+auraient noyé les vraies.
+
+## §C23 — Books FR supplémentaires : plus d'opportunités, plus de fragilité (MAJEURE — accepté, surveillé)
+
+**Critique.** Ajouter Winamax/Betclic/Unibet comme books visés
+multiplie les opportunités S1/S4 mesurables, mais chaque adaptateur
+repose sur un endpoint non documenté d'un front qui peut changer ou
+se fermer sans préavis (anti-bot, session requise). Deux risques
+spécifiques : (1) une source qui meurt en cours de comptage change le
+périmètre mesuré — les verdicts doivent être lus par book et par
+période, jamais agrégés aveuglément ; (2) les libellés de marchés et
+sélections FR (« Nul », noms d'équipes) exigent une canonisation —
+une erreur y fabrique de fausses values, d'où le plafond EV S1 et la
+canonisation testée (`_selection_canonique`, rejet si irrésoluble).
+Les résultats des books sans score live reposent sur la résolution
+Polymarket : couverture ROI plus faible, assumée (le ROI reste
+descriptif).
+
+**Traitement.** Accepté avec surveillance : mêmes règles de politesse
+que Kambi/Pinnacle (GET public du front, aucun contournement, arrêt
+net sur 403/429), santé par source (§C22), book journalisé dans
+chaque détection (préfixe de `evenement`), détail par book dans
+FOURNISSEURS_COTES.md. La mesure survit à la perte d'une source :
+le cycle tolère l'échec par source et les compteurs par stratégie
+restent lisibles par book.
+
+**Défaut trouvé par l'endurance (2026-12-12, corrigé avant le go).**
+Les prises de test se concentraient sur Unibet (47/52) : l'archive a
+montré pourquoi — « Plus / Moins But(s) - <équipe> », les totaux de
+tirs et les totaux de quart-temps basket étaient mappés « Total »
+comme le total du match, fabriquant des values fictives (une prise
+S4 à EV +45,7 % était un total d'équipe). C'est exactement le risque
+(2) ci-dessus, attrapé parce que la phase test ne compte pas.
+Correctifs : libellés de totaux acceptés en correspondance exacte
+uniquement (les trois books FR), plafonds d'EV 25 % ajoutés à S2 et
+S4 (même logique que S1), tests
+`test_totaux_equipe_ne_sont_pas_des_totaux_de_match` et
+`test_plafonds_ev_s2_s4_contre_erreurs_de_correspondance`. Leçon :
+toute nouvelle source doit passer un passage de test relu à la main
+(prises inspectées une à une) avant d'entrer dans le comptage
+officiel — c'est dans la checklist de LANCEMENT.md.
+
 ## §C17 — Ce que le projet ne peut pas prouver, même parfait
 
 - **La rentabilité réelle** : limites de compte, délais d'exécution
@@ -345,3 +505,4 @@ ne devienne jamais une habitude silencieuse.
 | Date | Portée | Critiques majeures trouvées | Correctifs |
 |---|---|---|---|
 | 2026-12-12 (v0.4) | Projet entier | §C1 CLV mauvais marché, §C2 doublons, §C3 clôture incomplète, §C5 verdict volume, §C6 référence périmée, §C11 fuite calibration S3 | v0.4 (tests test_v04.py) |
+| 2026-12-12 (v0.5, pré-lancement) | Ce qui serait irrécupérable après le lancement | §C19 contamination par les tests, §C20 archive illimitée/fragile, §C21 couverture 15,6 %, §C22 exploitation silencieuse, §C23 fragilité books FR | v0.5 (tests test_pre_lancement.py, test_books_fr.py) |

@@ -39,6 +39,7 @@ muse_paris/
   turf.py        S3 : dérive des pools PMU, rétention de l'avantage
   resultats.py   résultats (scores live, résolution Polymarket, arrivées PMU)
   rapport.py     verdicts mécaniques vs critères pré-enregistrés
+  parametres.py  paramètres figés du comptage + empreinte de contrôle
   lanceur.py     collecte continue répétée — prêt mais INACTIF
 tests/           tests pytest (stdlib + pytest uniquement)
 docs/
@@ -46,6 +47,7 @@ docs/
   SOURCES_GRATUITES.md   sources 0 €, quotas, limites, risques CGU
   FOURNISSEURS_COTES.md  qui fournit les cotes à qui, endpoints publics
   COLLECTE.md            lancer la collecte, cadences, quotas, dépannage
+  LANCEMENT.md           checklist du comptage officiel (époque, paramètres figés)
   ETAT_DE_LART.md        ce qui marche, ce qui est du bruit, sources
   CRITIQUE.md            auto-critique systématique (rituel challenge)
 PROMPT_EXPERT_IA.md      prompt d'expert IA paris sportifs
@@ -62,8 +64,9 @@ python -m muse_paris.collecte tout   # relevé réel sans clé (Kambi, Polymarke
 python -m muse_paris.cycle --une-fois   # un passage paper complet (S1-S4, clôtures, résultats)
 python -m muse_paris.resultats          # rattacher les résultats au journal
 python -m muse_paris.rapport --archive data/releves.jsonl   # verdicts + rétention S3
-python -m muse_paris.lanceur --une-fois # tester le lanceur de collecte continue
-python -m muse_paris.lanceur            # collecte continue (décision de Matt)
+python -m muse_paris.lanceur --une-fois # tester le lanceur (phase test)
+python -m muse_paris.lanceur --initialiser-epoque  # fige le départ officiel (au go)
+python -m muse_paris.lanceur --officiel # comptage officiel (décision de Matt)
 ```
 
 Python ≥ 3.11. Aucune dépendance d'exécution ; pytest pour les tests.
@@ -93,6 +96,34 @@ Python ≥ 3.11. Aucune dépendance d'exécution ; pytest pour les tests.
 
 ## État
 
+v0.5 — audit pré-lancement terminé : tout ce qui devait être ajouté
+**avant** le premier jour de collecte l'a été, parce qu'après il
+serait trop tard (données perdues, compteurs contaminés, biais figés) :
+
+- **Époque de comptage** : phases « test » / « officiel » dans le
+  journal (schéma v2), initialisation qui archive le journal de test
+  et fige l'empreinte des paramètres ; le lanceur officiel refuse de
+  démarrer si un seuil a bougé. Checklist : docs/LANCEMENT.md.
+- **Archive saine et bornée** : filtre de sanité (rejets journalisés),
+  déduplication des relevés inchangés, lecture tolérante aux crashs,
+  fenêtre de lecture de 21 jours, écritures fsyncées.
+- **Couverture élargie** : les ligues Pinnacle suivent les ligues
+  Kambi présentes (mapping vérifié, tennis dynamique) ; couverture
+  d'appariement mesurée à **65,1 %** des événements Kambi (contre
+  15,6 % avec les 7 ligues de départ), **69-72 %** aux passages
+  d'endurance, et publiée par ligue à chaque passage.
+- **Exploitation surveillée** : santé par source (échecs, chute de
+  volume), sauvegardes quotidiennes gzip, garde disque, reprise
+  après crash testée en réel (kill -9 + lignes déchirées : 0 doublon,
+  passage de reprise 16 min 21 s ; cadence effective ~16-20 min).
+- **Books FR** : le cycle compare chaque book jouable disponible à la
+  référence (Winamax socket.io, Unibet SSR FDJ, Betclic gRPC-web en
+  attente de validation de son écart POST — voir
+  docs/FOURNISSEURS_COTES.md §6). L'endurance a attrapé et corrigé
+  un défaut réel : les totaux d'équipe Unibet étaient mappés en
+  totaux de match (fausses values) ; libellés désormais exacts et
+  plafonds d'EV 25 % sur S2/S4 (CRITIQUE §C23).
+
 v0.4 — toutes les pièces de mesure sont construites et testées :
 
 - **Référence sharp Pinnacle** sans clé (API guest Arcadia, devig
@@ -115,8 +146,9 @@ v0.4 — toutes les pièces de mesure sont construites et testées :
   corrigés dans le code avec tests de non-régression. Le rituel
   « challenge » est permanent (PROMPT_EQUIPE_DEV.md).
 
-**En attente du go de Matt** : le lancement de la collecte continue
-(`python -m muse_paris.lanceur`). Sans elle, les compteurs de
+**En attente du go de Matt** : le lancement du comptage officiel
+(`python -m muse_paris.lanceur --initialiser-epoque` puis
+`--officiel`, voir docs/LANCEMENT.md). Sans lui, les compteurs de
 validation (n ≥ 150, 30 jours actifs, rétention S3 à 500 paris) ne
 démarrent pas : c'est le temps de mesure, pas du code manquant.
 Aucun pari réel n'est possible depuis ce code.

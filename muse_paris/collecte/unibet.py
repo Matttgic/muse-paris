@@ -1,0 +1,348 @@
+"""Adaptateur Unibet FR — pages SSR publiques et API live de unibet.fr.
+
+Unibet FR ne tourne **pas** sur Kambi : le slug Kambi ``ub`` répond
+bien en JSON public, mais ce sont les prix Unibet international
+(vérifié le 2026-12-12 sur Brest–Troyes : ``ub`` 1,78/3,70/4,20
+contre 1,74/3,60/3,90 sur unibet.fr). Le ``.fr`` est sur la
+plateforme FDJ United (même famille d'ids que FDJ/ZEbet). Deux
+voies publiques, vérifiées en réel le 2026-12-12 avec notre
+User-Agent honnête :
+
+1. **Pages événements SSR** : ``GET /paris-football/france/
+   ligue-1-mcdonalds/3402798/brest-vs-troyes`` rend un HTML dont le
+   bloc ``<script type="application/json">`` contient
+   ``EventsDetail.events[0].groupedMarkets`` — tous les marchés
+   pré-match avec prix en chaîne française (``"1,74"``), ``spread``
+   pour les lignes, drapeaux ``suspended``/``hidden``. Les pages
+   ligue (``/paris-football/france/ligue-1-mcdonalds``) contiennent
+   les liens d'événements : découverte par extraction des ``href``.
+2. **API live** : ``GET /services-api/sportsbookdata/current/
+   events/live/topmarket`` (déclarée dans ``app.config`` du front :
+   ``pselLiveInitialUrl``) rend un JSON d'items chaînés par
+   ``parent`` : ``l{id}`` événement, ``m{id}`` marché top,
+   ``o{id}`` issue avec ``price``. Un endpoint delta existe
+   (``…/delta/events/live/topmarket/from``) ; cet adaptateur fait
+   des relevés ponctuels sur l'endpoint initial.
+
+Attention DataDome : la racine ``https://www.unibet.fr/`` répond
+403 avec un challenge DataDome (``captcha-delivery.com``) à notre
+User-Agent/IP, alors que les pages sport/événements et l'API live
+répondent 200. On ne contourne pas : si un 403 survient,
+``CollecteError`` et arrêt. La voie est donc réelle mais fragile
+(le filtrage peut s'étendre) — voir docs/FOURNISSEURS_COTES.md.
+
+Cadence : pages événements lourdes (~2,5 Mo de HTML) — 5 s entre
+pages, plafond d'événements par collecte. Horodatage prix : aucun
+côté source (``up``/``down`` indiquent un sens de variation, pas un
+instant) ; ``modifie_le`` reste ``None``.
+"""
+from __future__ import annotations
+
+import json
+import re
+import time
+import urllib.error
+import urllib.request
+
+from .base import Releve, maintenant_iso
+from .http import USER_AGENT, CollecteError, get_json
+
+BASE = "https://www.unibet.fr"
+URL_LIVE = f"{BASE}/services-api/sportsbookdata/current/events/live/topmarket"
+DELAI_MIN_S = 20.0          # cadence de cycle conseillée
+DELAI_ENTRE_PAGES_S = 3.5   # entre deux pages événements d'une collecte
+TIMEOUT_S = 25
+
+# Chemins de ligues (slugs du front, vérifiés en réel le 2026-12-12 :
+# page 200 avec liens d'événements). Les slugs devinés qui répondent
+# 404 ne sont pas listés : ne jamais deviner un slug sans le vérifier.
+LIGUES_DEFAUT = {
+    "ligue1": "/paris-football/france/ligue-1-mcdonalds",
+    "ligue2": "/paris-football/france/ligue-2-bkt",
+    "premier_league": "/paris-football/angleterre/premier-league",
+    "championship": "/paris-football/angleterre/championship",
+    "laliga": "/paris-football/espagne/laliga",
+    "serie_a": "/paris-football/italie/serie-a",
+    "bundesliga": "/paris-football/allemagne/bundesliga-1",
+    "portugal": "/paris-football/portugal/liga-portugal",
+    "champions_league": "/paris-football/coupes-d-europe/championsleague",
+    "nba": "/paris-basketball/usa/nba",
+}
+
+_dernier_appel: dict[str, float] = {}
+
+
+def _prix(v) -> float | None:
+    """Prix Unibet (``"1,74"`` ou nombre) → float, None si invalide."""
+    if isinstance(v, (int, float)) and not isinstance(v, bool):
+        return float(v) if v > 1.0 else None
+    if isinstance(v, str):
+        try:
+            p = float(v.replace(",", "."))
+        except ValueError:
+            return None
+        return p if p > 1.0 else None
+    return None
+
+
+def _nom_marche(description: str, nb_issues: int) -> str:
+    bas = (description or "").strip().lower()
+    if bas.startswith("1 n 2") and "handicap" not in bas:
+        return "Full Time" if nb_issues == 3 else "Match Odds"
+    # Total du MATCH uniquement : « Plus / Moins But(s) - <équipe> »,
+    # « Plus / Moins Tirs » ou « … Point(s) - QT » commencent pareil
+    # mais ne sont pas le total du match — les mapper « Total »
+    # fabriquerait de fausses values (critique §C23, vérifié en réel
+    # le 2026-12-12 dans l'archive).
+    if re.fullmatch(r"plus / moins [\d.,]+ (but|point)\(s\)", bas):
+        return "Total"
+    if "handicap" in bas:
+        return "Spread"
+    return description
+
+
+def _selection(description: str, spread) -> tuple[str, float | None]:
+    """Libellé normalisé + ligne depuis une issue SSR/live.
+
+    « Plus 2.5 » → ("Over", 2.5) ; « Moins 2.5 » → ("Under", 2.5) ;
+    « N » (nul 1N2) → "Draw" ; handicaps : le ``spread`` source fait
+    foi (signe inclus, ex. -3/+3), libellé conservé tel quel.
+    """
+    desc = (description or "").strip()
+    m = re.match(r"^Plus\s+(\d+(?:[.,]\d+)?)$", desc)
+    if m:
+        return "Over", float(m.group(1).replace(",", "."))
+    m = re.match(r"^Moins\s+(\d+(?:[.,]\d+)?)$", desc)
+    if m:
+        return "Under", float(m.group(1).replace(",", "."))
+    if desc == "N":
+        return "Draw", None
+    ligne = float(spread) if isinstance(spread, (int, float)) and not isinstance(spread, bool) else None
+    return desc, ligne
+
+
+def parser_evenement_json(detail: dict, releve_le: str | None = None) -> list[Releve]:
+    """Parse un ``EventsDetail`` (ou un événement seul) en relevés. Pure."""
+    releve_le = releve_le or maintenant_iso()
+    if not isinstance(detail, dict):
+        return []
+    evenements = detail.get("events") if "events" in detail else [detail]
+    releves: list[Releve] = []
+    for ev in evenements or []:
+        if not isinstance(ev, dict) or not ev.get("id"):
+            continue
+        chemin = ev.get("path") or {}
+        ligue = ((chemin.get("league") or {}).get("label")
+                 if isinstance(chemin.get("league"), dict) else chemin.get("League"))
+        for groupe in ev.get("groupedMarkets") or []:
+            for marche in groupe.get("markets") or []:
+                if marche.get("suspended"):
+                    continue
+                issues = []
+                for o in marche.get("outcomes") or []:
+                    if o.get("suspended") or o.get("hidden"):
+                        continue
+                    cote = _prix(o.get("price"))
+                    if cote is None:
+                        continue
+                    issues.append((o, cote))
+                if not issues:
+                    continue
+                nom_marche = _nom_marche(marche.get("description") or groupe.get("description") or "",
+                                         len(issues))
+                for o, cote in issues:
+                    selection, ligne = _selection(o.get("description") or "", o.get("spread"))
+                    if ligne == 0.0 and not any(
+                            mot in (marche.get("description") or "").lower()
+                            for mot in ("handicap", "remboursé")):
+                        ligne = None  # spread=0 = pas de ligne (hors handicaps)
+                    releves.append(Releve(
+                        source="unibet",
+                        evenement_id=str(ev["id"]),
+                        evenement=ev.get("descDisplay") or ev.get("description") or "",
+                        marche=nom_marche,
+                        selection=selection,
+                        cote=cote,
+                        debut_evenement=ev.get("parsedStart"),
+                        ligne=ligne,
+                        statut="OPEN",
+                        modifie_le=None,
+                        releve_le=releve_le,
+                        extra={
+                            "marche_brut": marche.get("description"),
+                            "groupe": groupe.get("description"),
+                            "marketId": marche.get("id"),
+                            "outcomeId": o.get("id"),
+                            "selection_brute": o.get("description"),
+                            "spread": o.get("spread"),
+                            "ligue": ligue,
+                            "sportCode": ev.get("sportCode"),
+                            "eventKind": ev.get("eventKind"),
+                        },
+                    ))
+    return releves
+
+
+def extraire_json_ssr(html: str) -> dict | None:
+    """Extrait le bloc JSON SSR (``application/json``) d'une page unibet.fr."""
+    m = re.search(r'<script[^>]*type="application/json"[^>]*>(.*?)</script>', html, re.S)
+    if not m:
+        return None
+    try:
+        return json.loads(m.group(1))
+    except json.JSONDecodeError:
+        return None
+
+
+def parser_page_evenement(html: str, releve_le: str | None = None) -> list[Releve]:
+    """Parse le HTML SSR d'une page événement. Pure."""
+    data = extraire_json_ssr(html)
+    if not data or "EventsDetail" not in data:
+        return []
+    return parser_evenement_json(data["EventsDetail"], releve_le)
+
+
+def extraire_chemins_evenements(html: str) -> list[str]:
+    """Chemins d'événements (``/paris-…/{id}/{slug}``) liés dans une page. Pure."""
+    chemins = re.findall(r'href="(/paris-[^"]*/\d{6,}/[^"]*)"', html)
+    vus: list[str] = []
+    for c in chemins:
+        if c not in vus:
+            vus.append(c)
+    return vus
+
+
+def parser_live(payload: dict, releve_le: str | None = None) -> list[Releve]:
+    """Parse la réponse topmarket live (items l/m/o chaînés). Pure."""
+    releve_le = releve_le or maintenant_iso()
+    items = (payload or {}).get("items") or {}
+    releves: list[Releve] = []
+    for cle, o in items.items():
+        if not cle.startswith("o") or not isinstance(o, dict):
+            continue
+        cote = _prix(o.get("price"))
+        if cote is None:
+            continue
+        marche = items.get(o.get("parent") or "") or {}
+        ev_cle = marche.get("parent") or ""
+        ev = items.get(ev_cle) or {}
+        if not ev:
+            continue
+        selection, ligne = _selection(o.get("desc") or "", o.get("spread"))
+        if ligne == 0.0 and "handicap" not in (marche.get("desc") or "").lower():
+            ligne = None
+        debut = None
+        start = ev.get("start")
+        if isinstance(start, str) and re.fullmatch(r"\d{10}", start):
+            # Format source AAMMJJHHMM (ex. "2612112030" = 2026-12-11 20:30).
+            debut = (f"20{start[0:2]}-{start[2:4]}-{start[4:6]}"
+                     f"T{start[6:8]}:{start[8:10]}:00Z")
+        releves.append(Releve(
+            source="unibet",
+            evenement_id=ev_cle.lstrip("l") or cle[1:],
+            evenement=(ev.get("desc") or "").replace(" vs ", " - "),
+            marche=_nom_marche(marche.get("desc") or "", 0),
+            selection=selection,
+            cote=cote,
+            debut_evenement=debut,
+            ligne=ligne,
+            statut="OPEN",
+            modifie_le=None,
+            releve_le=releve_le,
+            extra={
+                "marche_brut": marche.get("desc"),
+                "marketId": (o.get("parent") or "").lstrip("m"),
+                "outcomeId": cle[1:],
+                "selection_brute": o.get("desc"),
+                "spread": o.get("spread"),
+                "live": True,
+                "score": ev.get("score"),
+                "ligue": (ev.get("path") or {}).get("League"),
+            },
+        ))
+    return releves
+
+
+def _get_html(url: str, ouvrir=None, horloge=time.monotonic, pause=time.sleep) -> str:
+    hote = urllib.request.urlparse(url).netloc
+    avant = _dernier_appel.get(hote)
+    if avant is not None:
+        reste = DELAI_ENTRE_PAGES_S - (horloge() - avant)
+        if reste > 0:
+            pause(reste)
+    requete = urllib.request.Request(url, headers={"User-Agent": USER_AGENT,
+                                                   "Accept": "text/html"})
+    ouvrir = ouvrir or urllib.request.urlopen
+    try:
+        with ouvrir(requete, timeout=TIMEOUT_S) as r:
+            brut = r.read(4_000_000)
+    except urllib.error.HTTPError as e:
+        raise CollecteError(f"Unibet HTTP {e.code} sur {url}") from e
+    except (urllib.error.URLError, OSError, TimeoutError) as e:
+        raise CollecteError(f"Unibet {type(e).__name__}: {e}") from e
+    finally:
+        _dernier_appel[hote] = horloge()
+    return brut.decode("utf-8", "ignore")
+
+
+def collecter_evenement(chemin: str, ouvrir=None) -> list[Releve]:
+    """Tous les marchés pré-match d'un événement (page SSR)."""
+    url = chemin if chemin.startswith("http") else BASE + chemin
+    releves = parser_page_evenement(_get_html(url, ouvrir=ouvrir))
+    if not releves:
+        raise CollecteError(f"Unibet : aucun relevé parsé sur {chemin} "
+                            "(page sans EventsDetail ou format changé)")
+    return releves
+
+
+def collecter_ligue(chemin_ligue: str = LIGUES_DEFAUT["ligue1"],
+                    max_evenements: int = 10, ouvrir=None) -> list[Releve]:
+    """Événements d'une ligue : page ligue → pages événements (plafonnées)."""
+    url = chemin_ligue if chemin_ligue.startswith("http") else BASE + chemin_ligue
+    # Liens d'événements à venir sous le chemin de la ligue. Les
+    # liens /paris-en-direct/ (matchs live) sont écartés : leurs pages
+    # répondent 302 en boucle sans session (vérifié le 2026-12-12)
+    # et un match déjà commencé ne sert pas la mesure pré-match.
+    chemins = [c for c in extraire_chemins_evenements(_get_html(url, ouvrir=ouvrir))
+               if c.startswith(chemin_ligue.rstrip("/") + "/")]
+    out: list[Releve] = []
+    premiere_erreur: CollecteError | None = None
+    for chemin in chemins[:max_evenements]:
+        try:
+            out.extend(collecter_evenement(chemin, ouvrir=ouvrir))
+        except CollecteError as e:
+            premiere_erreur = premiere_erreur or e
+    if not out and premiere_erreur is not None:
+        raise premiere_erreur
+    return out
+
+
+def collecter_live(ouvrir=None) -> list[Releve]:
+    """Marchés top des événements live (API sportsbookdata)."""
+    payload = get_json(URL_LIVE, delai_min_s=DELAI_ENTRE_PAGES_S, ouvrir=ouvrir)
+    if not isinstance(payload, dict):
+        raise CollecteError("réponse Unibet live inattendue (pas un objet JSON)")
+    releves = parser_live(payload)
+    if not releves:
+        raise CollecteError("Unibet live : aucun relevé parsé")
+    return releves
+
+
+def collecter(ligues=None, max_evenements: int = 5, ouvrir=None) -> list[Releve]:
+    """Collecte les ligues demandées ; un échec n'arrête pas les autres.
+
+    Plafond d'événements par ligue volontairement bas : chaque page
+    événement coûte ~5 s de cadence polie, et le passage complet doit
+    rester sous l'intervalle de 15 min du lanceur.
+    """
+    ligues = list(LIGUES_DEFAUT.values()) if ligues is None else list(ligues)
+    out: list[Releve] = []
+    premiere_erreur: CollecteError | None = None
+    for chemin in ligues:
+        try:
+            out.extend(collecter_ligue(chemin, max_evenements=max_evenements, ouvrir=ouvrir))
+        except CollecteError as e:
+            premiere_erreur = premiere_erreur or e
+    if not out and premiere_erreur is not None:
+        raise premiere_erreur
+    return out

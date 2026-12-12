@@ -61,15 +61,15 @@ from .http import CollecteError, get_json
 
 GUEST = "https://guest.api.arcadia.pinnacle.com/0.1"
 DELAI_MIN_S = 30.0            # cadence de cycle conseillée par ligue (cache CDN ~905 s)
-DELAI_ENTRE_APPELS_S = 5.0    # entre les 2 appels d'une même collecte (matchups + markets)
+DELAI_ENTRE_APPELS_S = 1.5    # entre appels d'une même collecte (CDN caché ~15 min : poller plus vite que le cache ne sert à rien, mais 48 ligues × 2 appels doivent tenir dans le passage)
 
 # Sports utiles au projet (ids stables de l'API guest, vérifiés 2026-12-12).
 SPORTS = {"soccer": 29, "tennis": 33, "basketball": 4, "hockey": 19,
           "football": 15, "handball": 18}
 
-# Ligues de départ S1/S4 (football 1X2 + totaux, tennis vainqueur).
-# Les ids de ligues tennis sont éphémères (un tournoi = une ligue) :
-# pour le tennis, découvrir les ligues via /sports/33/leagues à chaque cycle.
+# Ligues toujours collectées (le cœur S1/S4). Les ids de ligues tennis
+# sont éphémères (un tournoi = une ligue) : découverte dynamique, voir
+# ligues_tennis().
 LIGUES_DEFAUT = {
     2036: "France - Ligue 1",
     1980: "England - Premier League",
@@ -77,8 +77,148 @@ LIGUES_DEFAUT = {
     1842: "Germany - Bundesliga",
     2436: "Italy - Serie A",
     2627: "UEFA - Champions League",
+    2630: "UEFA - Europa League",
+    214101: "UEFA - Conference League",
     487: "NBA",
+    1456: "NHL",
 }
+
+# Mapping chemin Kambi (termKeys du listView PMU) -> ligues Pinnacle.
+# Audit pré-lancement (§C21) : avec les seules 7 ligues de départ,
+# 15,6 % des événements Kambi trouvaient une référence ; le reste
+# n'était pas un défaut d'appariement (confiances >= 0,96) mais des
+# ligues absentes côté Pinnacle. Le cycle choisit donc les ligues
+# Pinnacle d'après les chemins Kambi réellement présents au passage.
+# Ids vérifiés par découverte /sports/{id}/leagues le 2026-12-12.
+LIGUES_PAR_CHEMIN_KAMBI = {
+    "football/france/ligue_1": [2036],
+    "football/france/ligue_2": [2037],
+    "football/france/division_1__w_": [2033],
+    "football/france/coupe_de_france": [2032],
+    "football/england/premier_league": [1980],
+    "football/england/the_championship": [1977],
+    "football/england/league_one": [1957],
+    "football/england/league_two": [1958],
+    "football/england/national_league": [1978],
+    "football/spain/la_liga": [2196],
+    "football/spain/la_liga_2": [2432],
+    "football/italy/serie_a": [2436],
+    "football/italy/serie_b": [2438],
+    "football/germany/bundesliga": [1842],
+    "football/germany/2__bundesliga": [1843],
+    "football/germany/3__liga": [1844],
+    "football/netherlands/eredivisie": [1928],
+    "football/netherlands/eerste_divisie": [1929],
+    "football/portugal/primeira_liga": [2386],
+    "football/portugal/liga_2": [2387],
+    "football/belgium/jupiler_pro_league": [1817],
+    "football/belgium/challenger_pro_league": [1818],
+    "football/turkey/super_lig": [2592],
+    "football/scotland/scottish_premiership": [2421],
+    "football/austria/bundesliga": [1792],
+    "football/switzerland/super_league": [2517],
+    "football/switzerland/challenge_league": [2518],
+    "football/greece/super_league": [2081],
+    "football/poland/ekstraklasa": [2374],
+    "football/norway/eliteserien": [2333],
+    "football/romania/liga_i": [2395],
+    "football/hungary/nb_1": [2095],
+    "football/czech_republic/first_league": [1891],
+    "football/croatia/1__hnl_league": [1880],
+    "football/slovakia/super_liga": [2453],
+    "football/bosnia___herzegovina/premijer_liga": [1826],
+    "football/ukraine/premier_league": [2650],
+    "football/japan/j1-league": [2157],
+    "football/usa/mls": [2663],
+    "football/australia/a-league": [1766],
+    "football/argentina/liga_profesional_argentina": [210697],
+    "football/morocco/botola": [2253],
+    "football/malta/premier_league": [2238],
+    "football/azerbaijan/premier_league": [7167],
+    "football/northern_ireland/nifl_premiership": [2259],
+    "football/ecuador/liga_pro": [5598],
+    "football/cyprus/1st_division": [1887],
+    "football/israel/premier_league": [2136],
+    "football/egypt/premier_league": [9885],
+    "football/saudi_arabia/pro_league": [10419],
+    "football/denmark/dbu_pokalen": [1908],
+    "football/uefa_champions_league": [2627],
+    "football/champions_league": [2627],
+    "football/uefa_europa_league": [2630],
+    "football/europa_league": [2630],
+    "football/uefa_conference_league": [214101],
+    "football/conference_league": [214101],
+    "basketball/nba": [487],
+    "basketball/france/elite": [414],
+    "basketball/france/elite_2": [415],
+    "basketball/spain/liga_acb": [559],
+    "basketball/spain/leb_oro": [556],
+    "basketball/italy/lega_a": [472],
+    "basketball/italy/serie_a2": [474],
+    "basketball/germany/bundesliga": [423],
+    "basketball/germany/bbl-pokal": [420],
+    "basketball/turkey/super_league": [197913],
+    "basketball/greece/gbl": [437],
+    "basketball/aba_league": [268],
+    "basketball/bnxt_league": [218837],
+    "basketball/australia/nbl": [280],
+    "basketball/euroleague": [382],
+    "ice_hockey/nhl": [1456],
+    "ice_hockey/ahl": [1264],
+    "ice_hockey/germany/del_bundesliga": [1419],
+    "ice_hockey/finland/liiga": [1401],
+    "ice_hockey/sweden/shl": [1517],
+    "ice_hockey/slovakia/extraliga": [1498],
+    "ice_hockey/austria/ice_hockey_league": [1275],
+    "ice_hockey/champions_hockey_league": [1325],
+    "ice_hockey/russia/khl": [1484],
+    "ice_hockey/denmark/metal_ligaen": [1316],
+    "handball/germany/bundesliga": [1107],
+    "handball/spain/liga_asobal": [1200],
+    "handball/france/lnh_d1": [1080],
+    "handball/france/lnh_d2": [215597],
+    "handball/european_championship__w_": [4630],
+    "handball/denmark/haandboldligaen": [5096],
+}
+
+MAX_LIGUES_PASSAGE = 48       # borne le temps de passage (2 appels/ligue)
+
+
+def decouvrir_ligues(sport_id: int, ouvrir=None) -> list[dict]:
+    """Ligues d'un sport avec matchups (GET /sports/{id}/leagues)."""
+    data = get_json(f"{GUEST}/sports/{sport_id}/leagues",
+                    delai_min_s=DELAI_ENTRE_APPELS_S, ouvrir=ouvrir)
+    if not isinstance(data, list):
+        raise CollecteError("réponse Pinnacle inattendue (ligues)")
+    return [l for l in data if (l.get("matchupCount") or 0) > 0]
+
+
+def ligues_tennis(ouvrir=None, max_ligues: int = 12) -> list[int]:
+    """Ligues tennis actives (ids éphémères : découverte à chaque passage)."""
+    ligues = decouvrir_ligues(SPORTS["tennis"], ouvrir=ouvrir)
+    ligues.sort(key=lambda l: -(l.get("matchupCount") or 0))
+    return [l["id"] for l in ligues[:max_ligues] if l.get("id")]
+
+
+def ligues_pour_chemins(compteur_chemins: dict[str, int] | None = None,
+                        max_ligues: int = MAX_LIGUES_PASSAGE) -> list[int]:
+    """Ligues Pinnacle à collecter : base + ligues des chemins Kambi présents.
+
+    Les chemins sont servis par nombre d'événements Kambi décroissant :
+    si le plafond mord, ce sont les ligues marginales qui sautent, pas
+    les grosses. Fonction pure (le tennis, éphémère, est ajouté par
+    l'appelant via ligues_tennis()).
+    """
+    choisies: list[int] = list(LIGUES_DEFAUT)
+    if compteur_chemins:
+        for chemin, _n in sorted(compteur_chemins.items(),
+                                 key=lambda kv: -kv[1]):
+            for ligue_id in LIGUES_PAR_CHEMIN_KAMBI.get(chemin, []):
+                if ligue_id not in choisies:
+                    choisies.append(ligue_id)
+            if len(choisies) >= max_ligues:
+                break
+    return choisies[:max_ligues]
 
 
 def url_matchups_ligue(ligue_id: int | str) -> str:

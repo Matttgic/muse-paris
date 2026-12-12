@@ -7,13 +7,31 @@ la mesure du volume et de la CLV (biais de sélection).
 Format : JSONL (une ligne JSON par détection), append-only. Chaque ligne
 porte les horodatages de détection et de clôture pour pouvoir exclure les
 clôtures figées ou lues trop tôt.
+
+Schéma et phases (audit pré-lancement, CRITIQUE.md §C19) :
+- Chaque détection porte ``version_schema``. La lecture tolère les
+  lignes d'anciennes versions (champs manquants = défauts), les champs
+  inconnus (versions futures) et les lignes tronquées (crash en pleine
+  écriture) : un journal illisible après un crash serait une perte
+  totale de la mesure, la lecture ne doit jamais planter.
+- Chaque détection porte ``phase`` : « test » (passages de mise au
+  point) ou « officiel » (comptage de validation, après le go de Matt
+  et l'initialisation de l'époque, voir lanceur.py). Les détections de
+  test ne contaminent ni les compteurs, ni la déduplication, ni la
+  bankroll du comptage officiel. Les lignes antérieures à ce champ
+  sont des lignes de test : c'est le défaut.
 """
 from __future__ import annotations
 
 import json
+import math
+import os
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
+
+VERSION_SCHEMA = 2
+PHASES = ("test", "officiel")
 
 
 def _maintenant() -> str:
@@ -25,9 +43,9 @@ class Detection:
     """Une détection de pari (prise ou rejetée)."""
 
     strategie: str
-    evenement: str                 # ex. "football:PSG-OM:2026-12-20"
-    marche: str                    # ex. "1X2", "TOTAL_2.5", "turf:simple_gagnant"
-    selection: str                 # ex. "domicile", "cheval:7"
+    evenement: str                 # ex. "kambi:1027973790", "pmu:12122026-R1C1"
+    marche: str                    # ex. "1x2:Full Time", "totaux:Total Goals@2.5"
+    selection: str                 # ex. "1", "Over", "cheval:7"
     cote_prise: float              # cote du bookmaker visé au moment de la détection
     p_reference: float             # probabilité juste de la référence (devig)
     detecte_le: str = field(default_factory=_maintenant)
@@ -41,8 +59,11 @@ class Detection:
     # que si l'on sait contre quel marché elle est mesurée.
     reference_source: str = "polymarket"    # "pinnacle" | "polymarket" | "modele_turf"
     evenement_reference: str | None = None  # evenement_id côté référence
+    # Schéma v2 (pré-lancement) : version et phase de comptage.
+    version_schema: int = VERSION_SCHEMA
+    phase: str = "test"                     # "test" | "officiel"
     # Remplis après coup :
-    cotes_cloture: list[float] | None = None        # clôture du book visé (Kambi/PMU)
+    cotes_cloture: list[float] | None = None        # clôture du book visé
     indice_cloture: int | None = None
     cloture_lue_le: str | None = None
     # Clôture de la RÉFÉRENCE sharp (critère principal, voir CRITIQUE.md §C1) :
@@ -55,10 +76,15 @@ class Detection:
     def valider(self) -> None:
         if not self.prise and not self.motif_rejet:
             raise ValueError("un rejet exige un motif_rejet")
-        if self.cote_prise <= 1.0:
-            raise ValueError("cote_prise > 1 requis")
-        if not 0.0 < self.p_reference < 1.0:
-            raise ValueError("p_reference dans (0, 1) requis")
+        if not isinstance(self.cote_prise, (int, float)) \
+                or not math.isfinite(self.cote_prise) or self.cote_prise <= 1.0:
+            raise ValueError("cote_prise finie > 1 requise")
+        if not isinstance(self.p_reference, (int, float)) \
+                or not math.isfinite(self.p_reference) \
+                or not 0.0 < self.p_reference < 1.0:
+            raise ValueError("p_reference finie dans (0, 1) requise")
+        if self.phase not in PHASES:
+            raise ValueError(f"phase inconnue : {self.phase!r}")
 
     @property
     def ev(self) -> float:
@@ -66,7 +92,7 @@ class Detection:
 
     @property
     def clv(self) -> float | None:
-        """CLV vs clôture deviggée DU BOOK VISÉ (PMU/Kambi).
+        """CLV vs clôture deviggée DU BOOK VISÉ.
 
         Mesure secondaire : battre la clôture du book récréatif ne prouve
         pas un edge contre le marché sharp (voir docs/CRITIQUE.md §C1).
@@ -105,32 +131,85 @@ class Detection:
 
 
 class Journal:
-    """Journal JSONL append-only."""
+    """Journal JSONL append-only, lecture tolérante."""
 
     def __init__(self, chemin: str | Path):
         self.chemin = Path(chemin)
         self.chemin.parent.mkdir(parents=True, exist_ok=True)
+        self.lignes_illibles = 0      # lignes sautées à la dernière lecture
 
     def ajouter(self, detection: Detection) -> None:
         detection.valider()
         with self.chemin.open("a", encoding="utf-8") as f:
             f.write(json.dumps(asdict(detection), ensure_ascii=False) + "\n")
+            f.flush()
+            os.fsync(f.fileno())
+
+    def ajouter_lot(self, detections: list[Detection]) -> None:
+        """Ajoute un lot de détections avec un seul fsync.
+
+        Un fsync par détection coûtait des minutes par passage
+        (milliers de détections). Le lot est l'unité de durabilité :
+        un crash pendant le lot peut perdre ses dernières lignes,
+        que la lecture tolérante saute et que le passage suivant
+        re-détecte (mêmes relevés d'archive, déduplication par cote).
+        """
+        if not detections:
+            return
+        for d in detections:
+            d.valider()
+        with self.chemin.open("a", encoding="utf-8") as f:
+            for d in detections:
+                f.write(json.dumps(asdict(d), ensure_ascii=False) + "\n")
+            f.flush()
+            os.fsync(f.fileno())
 
     def lire(self) -> list[Detection]:
+        """Lit les détections ; saute (et compte) les lignes illisibles.
+
+        Tolère : ligne tronquée, JSON invalide, champs inconnus
+        (schéma futur), champs manquants (schéma passé). Une ligne
+        structurellement invalide est sautée, jamais fatale.
+        """
+        self.lignes_illibles = 0
         if not self.chemin.exists():
             return []
-        out = []
-        for ligne in self.chemin.read_text(encoding="utf-8").splitlines():
+        champs = set(Detection.__dataclass_fields__)
+        out: list[Detection] = []
+        for ligne in self.chemin.read_text(encoding="utf-8", errors="replace").splitlines():
             ligne = ligne.strip()
-            if ligne:
-                out.append(Detection(**json.loads(ligne)))
+            if not ligne:
+                continue
+            try:
+                data = json.loads(ligne)
+                if not isinstance(data, dict):
+                    raise ValueError("ligne non-objet")
+                det = Detection(**{k: v for k, v in data.items() if k in champs})
+                det.valider()
+            except (json.JSONDecodeError, TypeError, ValueError):
+                self.lignes_illibles += 1
+                continue
+            out.append(det)
         return out
 
-    def bilan(self, strategie: str | None = None) -> dict:
+    def ecrire_tout(self, detections: list[Detection]) -> None:
+        """Réécrit le journal atomiquement (tmp + fsync + replace)."""
+        tmp = self.chemin.with_suffix(".tmp")
+        with tmp.open("w", encoding="utf-8") as f:
+            for d in detections:
+                f.write(json.dumps(asdict(d), ensure_ascii=False) + "\n")
+            f.flush()
+            os.fsync(f.fileno())
+        tmp.replace(self.chemin)
+
+    def bilan(self, strategie: str | None = None,
+              phase: str | None = None) -> dict:
         """Bilan par stratégie : volume, CLV, ROI paper (descriptif)."""
         from .clv import bilan_clv
 
-        dets = [d for d in self.lire() if strategie is None or d.strategie == strategie]
+        dets = [d for d in self.lire()
+                if (strategie is None or d.strategie == strategie)
+                and (phase is None or d.phase == phase)]
         prises = [d for d in dets if d.prise]
         clvs = [d.clv_principale for d in prises if d.clv_principale is not None]
         profits = [d.profit_paper for d in prises if d.profit_paper is not None]

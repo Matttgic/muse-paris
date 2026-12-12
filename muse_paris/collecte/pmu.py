@@ -241,23 +241,46 @@ def collecter_prochaine_detaille(jour: date | None = None, ouvrir=None,
     futures = [c for c in courses if c["depart"] and
                datetime.fromisoformat(c["depart"]) > maintenant]
     if not futures:
-        raise CollecteError("PMU : aucune course à venir aujourd'hui")
+        # Nuit / journée terminée : état normal, pas une panne de
+        # source. Le cycle le journalise comme « sans activité » pour
+        # ne pas déclencher de fausses alertes de santé.
+        return {"releves": [], "participants": [], "course": None,
+                "evenement_id": None, "sans_course": True}
     cible = min(futures, key=lambda c: c["depart"])
     rels: list[Releve] = []
     participants: list[dict] = []
-    payload = get_json(url_course(jour, cible["reunion"], cible["course"], "/participants"),
-                       delai_min_s=DELAI_MIN_S, ouvrir=ouvrir)
+    illisibles = 0
+    payload = None
+    try:
+        payload = get_json(url_course(jour, cible["reunion"], cible["course"], "/participants"),
+                           delai_min_s=DELAI_MIN_S, ouvrir=ouvrir)
+    except CollecteError as e:
+        if "JSON illisible" not in str(e):
+            raise
+        illisibles += 1   # corps vide : pools pas encore ouverts
     if isinstance(payload, dict):
         rels += parser_participants(payload, jour, cible["reunion"], cible["course"],
                                     libelle=cible["libelle"], depart=cible["depart"])
         participants = extraire_participants(payload)
-    payload_c = get_json(url_course(jour, cible["reunion"], cible["course"], "/citations"),
-                         delai_min_s=DELAI_MIN_S, ouvrir=ouvrir)
+    payload_c = None
+    try:
+        payload_c = get_json(url_course(jour, cible["reunion"], cible["course"], "/citations"),
+                             delai_min_s=DELAI_MIN_S, ouvrir=ouvrir)
+    except CollecteError as e:
+        if "JSON illisible" not in str(e):
+            raise
+        illisibles += 1
     if isinstance(payload_c, dict):
         rels += parser_citations(payload_c, jour, cible["reunion"], cible["course"],
                                  libelle=cible["libelle"], depart=cible["depart"])
+    if illisibles == 2:
+        raise CollecteError("PMU : participants et citations illisibles "
+                            "pour la prochaine course (format changé ?)")
     if not rels:
-        raise CollecteError("PMU : aucun rapport probable pour la prochaine course")
+        # Course à venir mais pools pas encore ouverts : normal.
+        return {"releves": [], "participants": participants, "course": cible,
+                "evenement_id": f"{_date_pmu(jour)}-R{cible['reunion']}C{cible['course']}",
+                "sans_course": True}
     return {"releves": rels, "participants": participants, "course": cible,
             "evenement_id": f"{_date_pmu(jour)}-R{cible['reunion']}C{cible['course']}"}
 

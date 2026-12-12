@@ -35,7 +35,7 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 
 from .collecte import pmu, polymarket
-from .collecte.base import Releve, ecrire_releves, maintenant_iso
+from .collecte.base import Releve, ecrire_releves, lire_releves, maintenant_iso
 from .collecte.http import CollecteError, get_json
 from .correspondance import normaliser_nom, score_equipe
 from .journal import Detection, Journal
@@ -234,33 +234,40 @@ def _issue_1x2_depuis_vainqueur(det: Detection, res: ResultatEvenement,
 
 # ---------- passage complet ----------
 
-def _lire_archive(chemin: Path) -> list[Releve]:
-    if not chemin.exists():
-        return []
-    return [Releve(**json.loads(l)) for l in chemin.read_text(encoding="utf-8").splitlines() if l.strip()]
-
-
 def _equipes_depuis_archive(archive: list[Releve]) -> dict[str, tuple[str, str]]:
+    """Équipes par clé d'événement journal « book:id » (tous books)."""
     from .correspondance import extraire_equipes
     out: dict[str, tuple[str, str]] = {}
     for r in archive:
-        if r.source.startswith("kambi") and r.evenement_id not in out:
+        if r.source in ("polymarket", "pinnacle", "pmu"):
+            continue
+        cle = f"{r.source.split(':', 1)[0]}:{r.evenement_id}"
+        if cle not in out:
             eq = extraire_equipes(r.evenement)
             if eq:
-                out[r.evenement_id] = eq
+                out[cle] = eq
     return out
 
 
 def passage_resultats(journal_chemin: str | Path = "data/journal.jsonl",
                       archive_chemin: str | Path = "data/releves.jsonl",
                       max_appels: int = 25, ouvrir=None,
-                      maintenant: datetime | None = None) -> dict:
+                      maintenant: datetime | None = None,
+                      phase: str | None = None,
+                      archive_releves: list[Releve] | None = None) -> dict:
     """Rattache les résultats aux détections sans résultat dont l'événement
-    est terminé. Réécrit le journal (tmp + replace). Rend un résumé."""
+    est terminé. Réécrit le journal atomiquement. Rend un résumé.
+
+    ``phase`` restreint le rattachement à une phase de comptage ;
+    ``archive_releves`` évite de relire l'archive quand l'appelant
+    (le cycle) l'a déjà en mémoire.
+    """
     maintenant = maintenant or datetime.now(timezone.utc)
     journal = Journal(journal_chemin)
     detections = journal.lire()
-    archive = _lire_archive(Path(archive_chemin))
+    archive = archive_releves if archive_releves is not None \
+        else lire_releves(Path(archive_chemin), fenetre_jours=21.0,
+                          maintenant=maintenant)
     equipes = _equipes_depuis_archive(archive)
     scores_archive = resultats_depuis_archive(archive, maintenant)
 
@@ -270,6 +277,8 @@ def passage_resultats(journal_chemin: str | Path = "data/journal.jsonl",
     en_attente: dict[str, list[Detection]] = {}
     for d in detections:
         if d.resultat is not None or not d.debut_evenement:
+            continue
+        if phase is not None and d.phase != phase:
             continue
         try:
             debut = datetime.fromisoformat(d.debut_evenement.replace("Z", "+00:00"))
@@ -296,7 +305,9 @@ def passage_resultats(journal_chemin: str | Path = "data/journal.jsonl",
                     resume["erreurs"][ev_cle] = str(e)
         else:
             ev_id = ev_cle.split(":", 1)[-1]
-            candidat = scores_archive.get(ev_id)
+            # Scores live : Kambi uniquement (les autres books n'exposent
+            # pas de score dans leurs relevés ; repli résolution ci-dessous).
+            candidat = scores_archive.get(ev_id) if ev_cle.startswith("kambi:") else None
             if candidat is not None and candidat.final:
                 res = candidat
             elif dets[0].evenement_reference and resume["appels"] < max_appels:
@@ -312,8 +323,7 @@ def passage_resultats(journal_chemin: str | Path = "data/journal.jsonl",
         for d in dets:
             r = rattacher(d, res)
             if r is None and res.source == "polymarket_resolution":
-                ev_id = ev_cle.split(":", 1)[-1]
-                r = _issue_1x2_depuis_vainqueur(d, res, equipes.get(ev_id))
+                r = _issue_1x2_depuis_vainqueur(d, res, equipes.get(ev_cle))
             if r is not None:
                 d.resultat = r
                 d.resultat_le = maintenant_iso()
@@ -323,12 +333,7 @@ def passage_resultats(journal_chemin: str | Path = "data/journal.jsonl",
                 resume["sans_resultat"] += 1
 
     if resume["rattaches"]:
-        from dataclasses import asdict
-        tmp = journal.chemin.with_suffix(".tmp")
-        with tmp.open("w", encoding="utf-8") as f:
-            for d in detections:
-                f.write(json.dumps(asdict(d), ensure_ascii=False) + "\n")
-        tmp.replace(journal.chemin)
+        journal.ecrire_tout(detections)
     resume["termine_le"] = maintenant_iso()
     return resume
 

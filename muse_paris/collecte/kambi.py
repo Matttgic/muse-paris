@@ -79,6 +79,13 @@ def parser_liste(payload: dict, operateur: str, releve_le: str | None = None) ->
         live = entree.get("liveData") or {}
         score = live.get("score") or {}
         horloge = live.get("matchClock") or {}
+        # Chemin de ligue (termKeys) : indispensable pour piloter la
+        # couverture Pinnacle par ligue et mesurer le biais de
+        # sélection par ligue (CRITIQUE.md §C4/§C21). Sans lui,
+        # l'archive ne sait pas de quelle ligue vient un événement.
+        chemin = "/".join(x.get("termKey", "?") for x in ev.get("path") or [])
+        ligue = (ev.get("path") or [{}])[-1].get("englishName") \
+            or (ev.get("path") or [{}])[-1].get("name")
         for offre in entree.get("betOffers") or []:
             marche = _marche_nom(offre)
             for oc in offre.get("outcomes") or []:
@@ -100,6 +107,7 @@ def parser_liste(payload: dict, operateur: str, releve_le: str | None = None) ->
                     releve_le=releve_le,
                     extra={"betOfferId": offre.get("id"), "outcomeId": oc.get("id"),
                            "sport": ev.get("sport"), "type": oc.get("type"),
+                           "chemin": chemin, "ligue": ligue,
                            "etat_evenement": ev.get("state"),
                            "score_dom": score.get("home"), "score_ext": score.get("away"),
                            "periode": horloge.get("periodId"),

@@ -34,13 +34,14 @@ def signal_value(cote_book: float, p_reference: float,
 
 def signal_steam(cote_avant: float, cote_apres: float,
                  p_reference: float, cote_book: float,
-                 chute_min: float = 0.04) -> Decision:
+                 chute_min: float = 0.04, ev_max: float = 0.25) -> Decision:
     """S2 — Steam move : la référence sharp bouge fort, le book n'a pas suivi.
 
     ``cote_avant``/``cote_apres`` : cote de la référence avant/après le
     mouvement. On prend si la référence a chuté d'au moins ``chute_min``
     (en probabilité implicite relative) et que le book offre encore une EV
-    positive vs la nouvelle probabilité juste.
+    positive vs la nouvelle probabilité juste. Plafond d'EV comme S1 :
+    au-delà, erreur de correspondance probable, pas un book lent.
     """
     if cote_avant <= 1.0 or cote_apres <= 1.0:
         return Decision(False, "cotes de référence invalides")
@@ -50,23 +51,30 @@ def signal_steam(cote_avant: float, cote_apres: float,
     ev = p_reference * cote_book - 1.0
     if ev <= 0.0:
         return Decision(False, f"book déjà aligné (EV {ev:.3f})", ev)
+    if ev > ev_max:
+        return Decision(False, f"EV {ev:.3f} > plafond {ev_max} (correspondance suspecte)", ev)
     return Decision(True, None, ev)
 
 
 def signal_longshot(cote_book: float, p_reference: float,
                     cote_min: float = 1.20, cote_max: float = 2.20,
-                    ev_min: float = 0.02) -> Decision:
+                    ev_min: float = 0.02, ev_max: float = 0.25) -> Decision:
     """S4 — Biais favori-outsider exploité côté favoris.
 
     Les parieurs surpayent les outsiders ; les favoris courts sont
     relativement moins mal cotés. On ne prend que des favoris
     (cote dans [cote_min, cote_max]) avec EV positive vs référence.
+    Plafond d'EV comme S1 : une EV énorme sur un favori court est
+    une erreur de correspondance (marché d'équipe confondu avec le
+    marché du match, cf. §C23), pas le biais visé.
     """
     ev = p_reference * cote_book - 1.0
     if not cote_min <= cote_book <= cote_max:
         return Decision(False, f"cote {cote_book} hors zone favori [{cote_min}, {cote_max}]", ev)
     if ev < ev_min:
         return Decision(False, f"EV {ev:.3f} < seuil {ev_min}", ev)
+    if ev > ev_max:
+        return Decision(False, f"EV {ev:.3f} > plafond {ev_max} (correspondance suspecte)", ev)
     return Decision(True, None, ev)
 
 

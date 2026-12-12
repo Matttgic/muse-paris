@@ -108,12 +108,17 @@ def retention_s3(detections: list[Detection], archive: list) -> dict:
             "retention_mediane": round(statistics.median(valeurs), 4)}
 
 
-def analyser(detections: list[Detection], archive: list | None = None) -> dict[str, dict]:
+def analyser(detections: list[Detection], archive: list | None = None,
+             phase: str | None = "officiel") -> dict[str, dict]:
     """Bilan par stratégie : volume, CLV, ROI descriptif, verdict.
 
     ``archive`` (relevés) permet le verdict rétention de S3 ; sans
-    elle, S3 reste « en cours » quel que soit le volume.
+    elle, S3 reste « en cours » quel que soit le volume. ``phase``
+    filtre le comptage : « officiel » par défaut (les détections de
+    test ne valident rien), None pour tout compter.
     """
+    if phase is not None:
+        detections = [d for d in detections if d.phase == phase]
     strategies = sorted({d.strategie for d in detections})
     out: dict[str, dict] = {}
     for s in strategies:
@@ -173,15 +178,20 @@ def _pct(x: float | None) -> str:
     return "—" if x is None else f"{x * 100:+.2f} %"
 
 
-def rendre_markdown(bilans: dict[str, dict], genere_le: str | None = None) -> str:
+def rendre_markdown(bilans: dict[str, dict], genere_le: str | None = None,
+                    entete: str | None = None) -> str:
     lignes = ["# Rapport de validation — muse-paris", ""]
     if genere_le:
         lignes.append(f"Généré le {genere_le}. Critères : docs/STRATEGIES.md "
                       "(pré-enregistrés). Le ROI est descriptif, il ne valide rien.")
         lignes.append("")
+    if entete:
+        lignes.append(entete)
+        lignes.append("")
     if not bilans:
-        lignes.append("Journal vide : aucune détection pour l'instant. "
-                      "La collecte paper n'a pas encore produit de données.")
+        lignes.append("Aucune détection dans la phase comptée pour l'instant. "
+                      "Le comptage officiel démarre à l'époque "
+                      "(voir docs/LANCEMENT.md).")
         return "\n".join(lignes) + "\n"
     lignes.append("| Stratégie | Détections | Prises | Jours actifs | CLV moy. (n) | IC95 CLV | ROI paper* | Verdict |")
     lignes.append("|---|---|---|---|---|---|---|---|")
@@ -218,18 +228,31 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--archive", default=None,
                     help="archive de relevés (verdict rétention S3)")
     ap.add_argument("--sortie", default=None, help="fichier Markdown (défaut : stdout)")
+    ap.add_argument("--phase", default="officiel",
+                    choices=["officiel", "test", "toutes"],
+                    help="phase comptée (défaut : officiel)")
     args = ap.parse_args(argv)
     journal = Journal(args.journal)
     archive = None
     if args.archive:
+        from .collecte.base import lire_releves
+        archive = lire_releves(Path(args.archive))
+    phase = None if args.phase == "toutes" else args.phase
+    entete = f"Phase comptée : **{args.phase}**."
+    epoque_path = Path("data/epoque.json")
+    if epoque_path.exists():
         import json as _json
-        from .collecte.base import Releve
-        p = Path(args.archive)
-        archive = [Releve(**_json.loads(l)) for l in
-                   p.read_text(encoding="utf-8").splitlines() if l.strip()] \
-            if p.exists() else []
-    texte = rendre_markdown(analyser(journal.lire(), archive),
-                            genere_le=datetime.now().astimezone().isoformat(timespec="seconds"))
+        from .parametres import empreinte
+        epoque = _json.loads(epoque_path.read_text(encoding="utf-8"))
+        courante = empreinte()
+        conforme = "conforme" if courante == epoque.get("empreinte_parametres") \
+            else f"**DIFFÉRENTE** (courante {courante}) — compteurs à relancer"
+        entete += (f" Époque : début officiel {epoque.get('debut_officiel')}, "
+                   f"empreinte paramètres {epoque.get('empreinte_parametres')} "
+                   f"({conforme}).")
+    texte = rendre_markdown(analyser(journal.lire(), archive, phase=phase),
+                            genere_le=datetime.now().astimezone().isoformat(timespec="seconds"),
+                            entete=entete)
     if args.sortie:
         Path(args.sortie).write_text(texte, encoding="utf-8")
         print(f"rapport -> {args.sortie}")

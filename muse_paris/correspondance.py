@@ -38,6 +38,9 @@ _MOTS_VIDES = {
     "fc", "cf", "sc", "ac", "as", "us", "rc", "cd", "sd", "ca", "ec",
     "fk", "sk", "if", "bk", "afc", "cfc", "the", "de", "du", "la", "le",
     "club", "football", "futbol", "calcio",
+    # Basket : mots génériques présents d'un côté seulement
+    "basket", "basketball", "basquet", "baloncesto", "pallacanestro",
+    "bc", "cb", "kk",
 }
 
 # Alias : forme normalisée courte -> forme canonique.
@@ -130,11 +133,24 @@ def score_equipe(a: str, b: str) -> float:
         return 1.0
     ja, jb = set(na.split()), set(nb.split())
     if ja <= jb or jb <= ja:
-        # Inclusion complète : forte, mais pas parfaite (« Paris » ⊂ « Paris FC »)
-        return 0.92
+        # Inclusion : un jeton d'écart = sponsor probable (« GeVi
+        # Napoli » vs « Napoli ») -> fort. Deux jetons d'écart ou plus
+        # = autre club probable (« Paris » ⊂ « Paris Saint Germain » :
+        # Paris FC n'est pas le PSG) -> faible, l'adversaire et
+        # l'horaire ne doivent pas suffire à apparier.
+        ecart = len(ja ^ jb)
+        return 0.85 if ecart <= 1 else 0.45
     jaccard = len(ja & jb) / len(ja | jb)
     seq = SequenceMatcher(None, na, nb).ratio()
-    return max(jaccard, 0.85 * seq)
+    score = max(jaccard, 0.85 * seq)
+    # Jeton distinctif partagé (ville/club, >= 6 lettres) : les noms
+    # sponsorisés (« Happy Casa Brindisi » vs « New Basket Brindisi »)
+    # partagent le jeton qui compte. Le seuil de 6 lettres exclut les
+    # homonymes courts (« Paris » : PSG vs Paris FC reste sous le seuil
+    # d'appariement grâce à l'adversaire et à l'horaire).
+    if any(len(j) >= 6 for j in ja & jb):
+        score = max(score, 0.85)
+    return score
 
 
 def heure_evenement(releve: Releve) -> datetime | None:
@@ -193,16 +209,47 @@ def score_evenements(nom_a: str, nom_b: str) -> tuple[float, bool]:
     return direct, False
 
 
+def _jetons_evenement(nom: str) -> set[str]:
+    """Jetons normalisés des deux équipes (pour le pré-filtre d'appariement)."""
+    equipes = extraire_equipes(nom)
+    if equipes is None:
+        return set()
+    jetons: set[str] = set()
+    for equipe in equipes:
+        jetons.update(normaliser_nom(equipe).split())
+    return jetons
+
+
+def _peut_apparier(jetons_a: set[str], jetons_b: set[str]) -> bool:
+    """Pré-filtre : un jeton commun, ou un préfixe de 4 lettres commun.
+
+    Évite le produit cartésien complet (257 × 400 événements × difflib
+    à chaque passage) sans changer les scores : un appariement à
+    confiance >= 0,75 exige au moins une équipe très proche, donc un
+    jeton ou un préfixe partagé. Les paires écartées ici n'auraient
+    pas passé le seuil de toute façon.
+    """
+    if jetons_a & jetons_b:
+        return True
+    prefixes_b = {j[:4] for j in jetons_b if len(j) >= 4}
+    return any(j[:4] in prefixes_b for j in jetons_a if len(j) >= 4)
+
+
 def apparier(releves_a: list[Releve], releves_b: list[Releve],
              confiance_min: float = 0.75,
              tolerance: timedelta = timedelta(minutes=30)) -> ResultatCorrespondance:
     """Apparie les événements de deux sources. Glouton, sans réutilisation."""
     par_a, par_b = _par_evenement(releves_a), _par_evenement(releves_b)
+    jetons_b = {id_b: _jetons_evenement(rel_b[0].evenement)
+                for id_b, rel_b in par_b.items()}
     candidats: list[Appariement] = []
     for id_a, rel_a in par_a.items():
         nom_a = rel_a[0].evenement
         heure_a = heure_evenement(rel_a[0])
+        jetons_a = _jetons_evenement(nom_a)
         for id_b, rel_b in par_b.items():
+            if not _peut_apparier(jetons_a, jetons_b[id_b]):
+                continue
             nom_b = rel_b[0].evenement
             confiance, inverse = score_evenements(nom_a, nom_b)
             if confiance < confiance_min:

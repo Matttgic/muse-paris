@@ -99,20 +99,35 @@ Le lanceur répète les passages ; **il ne démarre que sur lancement
 explicite de Matt** — rien ne l'active automatiquement.
 
 ```bash
-python -m muse_paris.lanceur --une-fois        # tester le lanceur (1 passage)
-python -m muse_paris.lanceur                   # boucle, passage toutes les 15 min
-python -m muse_paris.lanceur --intervalle-min 30
+python -m muse_paris.lanceur --une-fois        # tester le lanceur (1 passage, phase test)
+python -m muse_paris.lanceur                   # boucle phase test, passage toutes les 15 min
+python -m muse_paris.lanceur --initialiser-epoque   # fige le départ officiel (une fois, au go)
+python -m muse_paris.lanceur --officiel        # boucle du comptage officiel
 ```
+
+Le comptage officiel exige l'époque (début figé, empreinte des
+paramètres, journal de test archivé) : voir docs/LANCEMENT.md, la
+checklist complète de lancement.
 
 - Arrêt propre : Ctrl-C ou SIGTERM (le passage en cours se termine).
 - Verrou `data/lanceur.lock` : un seul lanceur à la fois.
-- Résumés par passage dans `data/lanceur.log` (JSONL) ; 3 échecs
-  consécutifs d'une source = alerte dans le log (403/429 répété =
-  arrêt net et relecture de docs/CRITIQUE.md).
+- Résumés par passage dans `data/lanceur.log` (JSONL) ; santé des
+  sources dans `data/sante.json` ; 3 échecs consécutifs ou chute de
+  volume > 80 % = alerte dans le log (403/429 répété = arrêt net et
+  relecture de docs/CRITIQUE.md).
+- Archive dédupliquée (un prix inchangé n'est pas réécrit) et filtrée
+  (rejets de sanité dans `data/rejets.jsonl`) ; sauvegarde gzip
+  quotidienne du journal et de l'archive dans `data/sauvegardes/`
+  (7 jours) ; passage sauté si moins de 500 Mo libres.
 - Cadence 15 min par défaut : alignée sur le cache Pinnacle (~15 min)
   et suffisante pour la CLV pré-match ; les clôtures se capturent
-  depuis l'archive. Plus vite n'améliore pas la mesure.
+  depuis l'archive. Plus vite n'améliore pas la mesure. Un passage
+  complet dure ~15-20 min (délais réseau) : la cadence effective
+  est donc `max(15 min, durée du passage)`.
+- La nuit, PMU n'a aucune course à venir : le passage le journalise
+  « sans activité » (pas une panne, aucune alerte de santé).
 - Lancement durable (optionnel, à décider) : `nohup python -m
   muse_paris.lanceur > data/lanceur.out 2>&1 &` ou une unité
   systemd utilisateur avec `Restart=on-failure`. L'archive et le
-  journal vivent dans `data/` (hors git) : penser à les sauvegarder.
+  journal vivent dans `data/` (hors git) ; les sauvegardes
+  quotidiennes automatiques sont dans `data/sauvegardes/`.

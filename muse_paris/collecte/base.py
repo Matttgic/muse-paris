@@ -5,17 +5,44 @@ avec son horodatage de réception et, quand la source le fournit,
 l'horodatage du dernier changement côté source. C'est ce format qui
 alimente ensuite l'archive de cotes et, après correspondance des marchés,
 le journal paper (``muse_paris/journal.py``).
+
+Qualité des données (audit pré-lancement, CRITIQUE.md §C20) : ce qui
+entre dans l'archive y reste des semaines et sert aux clôtures et à S2.
+L'écriture filtre donc les relevés aberrants (cote non finie ou hors
+bornes, horodatages illisibles, sélection vide) en les journalisant
+comme rejets plutôt qu'en les laissant contaminer l'archive ou planter
+le passage. Les relevés inchangés depuis le passage précédent ne sont
+pas réécrits (déduplication par état) : sans cela l'archive grossissait
+de ~13 000 lignes par passage, presque toutes identiques.
 """
 from __future__ import annotations
 
 import json
+import math
+import os
+import re
 from dataclasses import asdict, dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
+
+# Bornes de sanité d'une cote décimale. Le haut couvre les rapports
+# turf extrêmes et les prix Polymarket extrêmes (prix 0,01 -> cote 100) ;
+# au-delà, c'est une erreur de parsing, pas un marché.
+COTE_MIN = 1.0
+COTE_MAX = 10_000.0
 
 
 def maintenant_iso() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def _parse_iso(brut) -> datetime | None:
+    if not brut:
+        return None
+    try:
+        return datetime.fromisoformat(str(brut).replace("Z", "+00:00"))
+    except ValueError:
+        return None
 
 
 @dataclass
@@ -35,21 +62,171 @@ class Releve:
     releve_le: str = field(default_factory=maintenant_iso)
     extra: dict = field(default_factory=dict)  # champs source utiles (ids, masse…)
 
-    def valider(self) -> None:
-        if not isinstance(self.cote, (int, float)) or self.cote <= 1.0:
-            raise ValueError(f"cote invalide : {self.cote!r}")
+    def motif_rejet(self) -> str | None:
+        """Motif de rejet de sanité, ou None si le relevé est sain.
+
+        Fonction pure : sert au filtrage avant écriture (rejets
+        journalisés) et à ``valider`` (dernier rempart).
+        """
+        if not isinstance(self.cote, (int, float)) or isinstance(self.cote, bool) \
+                or not math.isfinite(self.cote):
+            return f"cote non finie : {self.cote!r}"
+        if not COTE_MIN < self.cote <= COTE_MAX:
+            return f"cote hors bornes ({COTE_MIN}, {COTE_MAX}] : {self.cote}"
         if not self.source or not self.evenement_id:
-            raise ValueError("source et evenement_id requis")
+            return "source ou evenement_id manquant"
+        if not (self.evenement or "").strip():
+            return "nom d'événement vide"
+        if not (self.selection or "").strip():
+            return "sélection vide"
+        if not (self.marche or "").strip():
+            return "marché vide"
+        if self.debut_evenement is not None and _parse_iso(self.debut_evenement) is None:
+            return f"debut_evenement illisible : {self.debut_evenement!r}"
+        if _parse_iso(self.releve_le) is None:
+            return f"releve_le illisible : {self.releve_le!r}"
+        if self.ligne is not None and (not isinstance(self.ligne, (int, float))
+                                       or not math.isfinite(self.ligne)):
+            return f"ligne non finie : {self.ligne!r}"
+        return None
+
+    def valider(self) -> None:
+        motif = self.motif_rejet()
+        if motif is not None:
+            raise ValueError(motif)
+
+
+def filtrer_releves(releves: list[Releve]) -> tuple[list[Releve], list[dict]]:
+    """Sépare relevés sains et rejets journalisables (motif + relevé)."""
+    valides: list[Releve] = []
+    rejets: list[dict] = []
+    for r in releves:
+        motif = r.motif_rejet()
+        if motif is None:
+            valides.append(r)
+        else:
+            rejets.append({"motif": motif, "releve": asdict(r)})
+    return valides, rejets
+
+
+def _cle_etat(r: Releve) -> str:
+    return "|".join((r.source, r.evenement_id, r.marche, r.selection,
+                     "" if r.ligne is None else f"{r.ligne:g}"))
+
+
+def _valeur_etat(r: Releve) -> list:
+    """Ce qui, s'il change, justifie un nouveau relevé dans l'archive.
+
+    La cote et le statut, plus les champs extra qui portent une
+    information de mesure : score live (résultats), masse de pool
+    (dérive turf). ``modifie_le`` et la liquidité sont exclus : ils
+    bougent sans que le prix bouge.
+    """
+    return [r.cote, r.statut, r.extra.get("score_dom"), r.extra.get("score_ext"),
+            r.extra.get("masse_centimes"), r.extra.get("minute")]
+
+
+def _chemin_etat(chemin: Path) -> Path:
+    return chemin.with_suffix(".etat.json")
+
+
+def _lire_etat(chemin: Path) -> dict:
+    try:
+        data = json.loads(_chemin_etat(chemin).read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, json.JSONDecodeError):
+        return {}
+
+
+def _ecrire_etat(chemin: Path, etat: dict) -> None:
+    cible = _chemin_etat(chemin)
+    tmp = cible.with_suffix(".tmp")
+    with tmp.open("w", encoding="utf-8") as f:
+        f.write(json.dumps(etat, ensure_ascii=False))
+        f.flush()
+        os.fsync(f.fileno())
+    tmp.replace(cible)
+
+
+def ecrire_releves_stats(releves: list[Releve], chemin: str | Path,
+                         dedupe: bool = True) -> dict:
+    """Écrit les relevés sains et nouveaux dans l'archive JSONL.
+
+    Rend {ecrits, doublons, rejets} : les rejets sont des dicts
+    journalisables (motif + relevé), à charge de l'appelant de les
+    consigner. Ordre crash-safe : archive appendue et fsyncée AVANT
+    l'état de déduplication — un crash entre les deux réécrira quelques
+    doublons au passage suivant (inoffensif), jamais l'inverse.
+    """
+    chemin = Path(chemin)
+    chemin.parent.mkdir(parents=True, exist_ok=True)
+    valides, rejets = filtrer_releves(releves)
+    etat = _lire_etat(chemin) if dedupe else {}
+    a_ecrire: list[Releve] = []
+    doublons = 0
+    for r in valides:
+        cle = _cle_etat(r)
+        valeur = _valeur_etat(r)
+        if dedupe and etat.get(cle) == valeur:
+            doublons += 1
+            continue
+        etat[cle] = valeur
+        a_ecrire.append(r)
+    if a_ecrire:
+        with chemin.open("a", encoding="utf-8") as f:
+            for r in a_ecrire:
+                f.write(json.dumps(asdict(r), ensure_ascii=False) + "\n")
+            f.flush()
+            os.fsync(f.fileno())
+        if dedupe:
+            _ecrire_etat(chemin, etat)
+    return {"ecrits": len(a_ecrire), "doublons": doublons, "rejets": rejets}
 
 
 def ecrire_releves(releves: list[Releve], chemin: str | Path) -> int:
-    """Ajoute des relevés à une archive JSONL (append-only). Rend le nombre écrit."""
+    """Ajoute des relevés à une archive JSONL. Rend le nombre écrit."""
+    return ecrire_releves_stats(releves, chemin)["ecrits"]
+
+
+_RE_RELEVE_LE = re.compile(rb'"releve_le":\s*"([^"]+)"')
+
+
+def lire_releves(chemin: str | Path, fenetre_jours: float | None = None,
+                 maintenant: datetime | None = None) -> list[Releve]:
+    """Lit une archive de relevés, tolérante aux lignes corrompues.
+
+    Une ligne tronquée (crash en pleine écriture) ou illisible est
+    sautée, jamais fatale : l'archive ne doit pas devenir illisible
+    pour toujours à cause d'un passage interrompu. Avec
+    ``fenetre_jours``, seules les lignes récentes sont parsées (le
+    pré-filtrage par ``releve_le`` évite de parser des semaines
+    d'archive à chaque passage) ; les clôtures et S2 n'ont besoin que
+    de la fenêtre récente.
+    """
     chemin = Path(chemin)
-    chemin.parent.mkdir(parents=True, exist_ok=True)
-    n = 0
-    with chemin.open("a", encoding="utf-8") as f:
-        for r in releves:
-            r.valider()
-            f.write(json.dumps(asdict(r), ensure_ascii=False) + "\n")
-            n += 1
-    return n
+    if not chemin.exists():
+        return []
+    seuil = None
+    if fenetre_jours is not None:
+        maintenant = maintenant or datetime.now(timezone.utc)
+        seuil = (maintenant - timedelta(days=fenetre_jours)).isoformat(timespec="seconds")
+    out: list[Releve] = []
+    champs = set(Releve.__dataclass_fields__)
+    for ligne in chemin.read_bytes().splitlines():
+        if not ligne.strip():
+            continue
+        if seuil is not None:
+            m = _RE_RELEVE_LE.search(ligne)
+            if m and m.group(1).decode("utf-8", "replace") < seuil:
+                continue
+        try:
+            data = json.loads(ligne)
+        except json.JSONDecodeError:
+            continue
+        if not isinstance(data, dict):
+            continue
+        try:
+            out.append(Releve(**{k: v for k, v in data.items() if k in champs}))
+        except (TypeError, ValueError):
+            continue
+    return out

@@ -180,7 +180,8 @@ def _det(strategie, i, clv_cible, jour=20):
                      selection="1", cote_prise=cote, p_reference=0.52,
                      detecte_le=f"2026-12-{jour:02d}T10:00:00+00:00",
                      prise=True, mise_paper=10.0, cotes_cloture=cotes_cloture,
-                     indice_cloture=0, resultat="gagne" if i % 2 else "perdu")
+                     indice_cloture=0, resultat="gagne" if i % 2 else "perdu",
+                     phase="officiel")
 
 
 def test_rapport_verdicts():

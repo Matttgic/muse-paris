@@ -69,7 +69,8 @@ les mouvements lents ; les steams de quelques secondes sont hors de
 portée du gratuit (voir CRITIQUE.md §C10).
 
 **Règle.** Référence en chute ≥ 4 % entre deux relevés ET EV du book FR
-> 0 vs nouvelle probabilité juste.
+∈ ]0 %, 25 %] vs nouvelle probabilité juste (plafond anti-erreur de
+correspondance, comme S1 — ajouté en v0.5 après §C23).
 
 **Validation.** Même critère CLV que S1, n ≥ 100 (volume attendu plus
 faible), ≥ 30 jours actifs.
@@ -152,7 +153,10 @@ la marge là où la demande est la moins élastique : les outsiders.
 **Données.** Mêmes sources que S1 ; comparaison directe S4 vs S1 sur les
 mêmes détections (S4 = sous-ensemble favoris de S1).
 
-**Règle.** Cote book ∈ [1,20 ; 2,20] et EV ≥ 2 % vs probabilité juste.
+**Règle.** Cote book ∈ [1,20 ; 2,20] et EV ∈ [2 %, 25 %] vs probabilité
+juste (plafond anti-erreur de correspondance, comme S1 — ajouté en
+v0.5 après §C23 : une EV énorme sur un favori court est un marché
+mal apparié, pas le biais visé).
 
 **Validation.** CLV moyenne de S4 > CLV moyenne du complément (cotes
 > 2,20) avec différence significative (IC 95 % de la différence excluant
