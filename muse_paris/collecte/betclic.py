@@ -419,6 +419,12 @@ def _post_grpc(methode: str, payload: bytes, ouvrir=None) -> bytes:
         "x-bg-ref-regulator-zone": "FR",
     })
     ouvrir = ouvrir or urllib.request.urlopen
+    if ouvrir is urllib.request.urlopen:
+        # Le proxy tronque systématiquement les réponses chunked
+        # d'urllib (§C24/§C25) : curl d'abord, urllib en repli.
+        brut_curl = _post_curl(url, corps, requete.headers)
+        if brut_curl:
+            return brut_curl
     brut = bytearray()
     debut = time.monotonic()
     try:
@@ -489,7 +495,7 @@ def collecter_evenement(match_id: int, code_marche: str | None = None,
     return releves
 
 
-def collecter(sport: str = "football", max_matchs: int = 20,
+def collecter(sport: str = "football", max_matchs: int = 8,
               competition: str | None = None, ouvrir=None) -> list[Releve]:
     """Liste puis détails plafonnés ; un détail en échec n'arrête pas les autres.
 

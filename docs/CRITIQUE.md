@@ -559,3 +559,9 @@ Relecture hostile après les premiers passages officiels :
   Accepté dans les paramètres figés, mais la CLV mesurée est une CLV
   « à 20 min », pas la clôture exacte — biais conservateur (elle
   sous-estime l'edge plutôt qu'elle ne l'invente).
+- **Betclic ralentissait tout le passage** : ~35 s par appel via le
+  proxy, 20 matchs = ~12 min pour une seule source, cadence effective
+  dégradée pour toutes les autres. Correctif d'infrastructure :
+  curl d'abord (urllib en repli) et plafond ramené à 8 matchs par
+  passage. Le plafond de matchs Betclic n'est pas un paramètre de
+  stratégie figé ; il borne le temps, pas les critères.
