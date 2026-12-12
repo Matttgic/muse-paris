@@ -77,12 +77,21 @@ def parser_evenements(payload, releve_le: str | None = None) -> list[Releve]:
     return releves
 
 
-def collecter(tag_slug: str = "sports", limite: int = 20, ouvrir=None) -> list[Releve]:
-    """Récupère les événements sportifs ouverts les plus actifs (Gamma)."""
-    url = (f"{GAMMA}/events?tag_slug={tag_slug}&closed=false&active=true"
-           f"&limit={limite}&order=volume24hr&ascending=false")
-    payload = get_json(url, delai_min_s=DELAI_MIN_S, ouvrir=ouvrir)
-    releves = parser_evenements(payload)
+def collecter(tag_slug: str = "sports", limite: int = 20, ouvrir=None,
+              pages: int = 1) -> list[Releve]:
+    """Récupère les événements sportifs ouverts les plus actifs (Gamma).
+
+    Gamma refuse limit > 50 (HTTP 406, vérifié le 2026-12-12) : on
+    pagine par ``offset`` quand on veut plus d'événements.
+    """
+    limite = min(limite, 50)
+    releves: list[Releve] = []
+    for page in range(pages):
+        url = (f"{GAMMA}/events?tag_slug={tag_slug}&closed=false&active=true"
+               f"&limit={limite}&offset={page * limite}"
+               f"&order=volume24hr&ascending=false")
+        payload = get_json(url, delai_min_s=DELAI_MIN_S, ouvrir=ouvrir)
+        releves += parser_evenements(payload)
     if not releves:
         raise CollecteError("Polymarket : aucun marché parsé (réponse vide ou format changé)")
     return releves

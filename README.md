@@ -28,8 +28,13 @@ muse_paris/
   journal.py     journal paper trading JSONL (détections + rejets)
   strategies.py  signaux S1-S4 (fonctions pures, seuils explicites)
   backtest.py    rejeu de journal + Monte Carlo de bankroll
-  collecte/      adaptateurs gratuits SANS CLÉ : Kambi (offering v2018),
+  collecte/      adaptateurs gratuits SANS CLÉ : Kambi (offering v2018,
+                 slug PMU pmusportsfr, multi-ligues + détail par événement),
                  Polymarket (Gamma), PMU turf (turfinfo)
+  correspondance.py  appariement des événements Kambi ↔ Polymarket
+  cycle.py       cycle paper en un passage (collecte -> signaux -> journal)
+  turf.py        S3 : dérive des pools PMU, rétention de l'avantage
+  rapport.py     verdicts mécaniques vs critères pré-enregistrés
 tests/           tests pytest (stdlib + pytest uniquement)
 docs/
   STRATEGIES.md          4 stratégies, critères de validation/abandon
@@ -48,6 +53,8 @@ demo.py                  chaîne complète sur données synthétiques
 python -m pytest tests -q     # la suite de tests
 python demo.py                # démo bout en bout (données fictives)
 python -m muse_paris.collecte tout   # relevé réel sans clé (Kambi, Polymarket, PMU)
+python -m muse_paris.cycle --une-fois   # un passage paper complet
+python -m muse_paris.rapport            # verdicts vs critères pré-enregistrés
 ```
 
 Python ≥ 3.11. Aucune dépendance d'exécution ; pytest pour les tests.
@@ -74,9 +81,15 @@ Python ≥ 3.11. Aucune dépendance d'exécution ; pytest pour les tests.
 
 ## État
 
-v0.2 — socle de mesure testé + collecte réelle **sans clé** :
-Kambi offering v2018 (1 421 relevés football en un appel de test),
-Polymarket Gamma (348 relevés), PMU turfinfo (rapports probables du
-jour). Prochaines étapes : relever le slug Kambi de PMU Play (première
-cote FR maison), correspondance des marchés entre sources, lancement
-de la phase paper S1/S4.
+v0.3 — chaîne paper complète et testée en réel : collecte sans clé
+(Kambi PMU multi-ligues, Polymarket, PMU turf), correspondance des
+événements entre sources, profondeur marchés Kambi sur les appariés,
+signaux S1/S4 journalisés (prises et rejets), capture des clôtures,
+mesure de dérive des pools turf (S3), rapport de validation mécanique.
+La référence de probabilité est Polymarket (marché public), pas
+Pinnacle : limite assumée, documentée dans cycle.py.
+
+**En attente du go de Matt** : le lancement de la collecte continue
+(cycles répétés qui constituent l'archive et le journal paper). Sans
+elle, les compteurs de validation (n ≥ 150, 30 jours actifs) ne
+démarrent pas. Aucun pari réel n'est possible depuis ce code.

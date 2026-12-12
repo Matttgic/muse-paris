@@ -166,6 +166,32 @@ def parser_rapports_definitifs(payload, jour: date | None, reunion: int, course:
     return releves
 
 
+def collecter_prochaine(jour: date | None = None, ouvrir=None,
+                        maintenant: datetime | None = None) -> list[Releve]:
+    """Rapports probables de la prochaine course non partie (participants
+    + citations). C'est la collecte utile pour S3 : des instantanés
+    avant départ, pas une course déjà courue."""
+    maintenant = maintenant or datetime.now(timezone.utc)
+    programme = get_json(url_programme(jour), delai_min_s=DELAI_MIN_S, ouvrir=ouvrir)
+    courses = parser_programme(programme)
+    futures = [c for c in courses if c["depart"] and
+               datetime.fromisoformat(c["depart"]) > maintenant]
+    if not futures:
+        raise CollecteError("PMU : aucune course à venir aujourd'hui")
+    cible = min(futures, key=lambda c: c["depart"])
+    rels: list[Releve] = []
+    for suffixe, parseur in (("/participants", parser_participants),
+                             ("/citations", parser_citations)):
+        payload = get_json(url_course(jour, cible["reunion"], cible["course"], suffixe),
+                           delai_min_s=DELAI_MIN_S, ouvrir=ouvrir)
+        if isinstance(payload, dict):
+            rels += parseur(payload, jour, cible["reunion"], cible["course"],
+                            libelle=cible["libelle"], depart=cible["depart"])
+    if not rels:
+        raise CollecteError("PMU : aucun rapport probable pour la prochaine course")
+    return rels
+
+
 def collecter(jour: date | None = None, reunion: int = 1, course: int = 1,
               ouvrir=None) -> list[Releve]:
     """Relevé ponctuel : rapports probables SG d'une course (participants)."""

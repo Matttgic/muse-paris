@@ -24,6 +24,7 @@ from .http import CollecteError, get_json
 HOTE = "eu-offering-api.kambicdn.com"
 HOTE_ALT = "eu1.offering-api.kambicdn.com"
 DELAI_MIN_S = 20.0
+DELAI_ENTRE_CHEMINS_S = 3.0
 
 # Opérateurs connus (slug -> paramètres publics du front-end).
 OPERATEURS = {
@@ -98,10 +99,35 @@ def parser_liste(payload: dict, operateur: str, releve_le: str | None = None) ->
 
 
 def parser_evenement(payload: dict, operateur: str, releve_le: str | None = None) -> list[Releve]:
-    """Parse une réponse betoffer/event (détail) — même structure d'offres."""
+    """Parse une réponse betoffer/event (détail complet des marchés).
+
+    Format réel : {"betOffers": [...], "events": [{...}]} — les offres
+    sont à plat, l'événement est dans ``events[0]``. On reconstruit
+    l'entrée au format listView pour réutiliser ``parser_liste``.
+    """
     if isinstance(payload, dict) and "betOffers" in payload:
-        payload = {"events": [payload]}
+        evenements = payload.get("events") or []
+        entree = {"event": evenements[0] if evenements else {},
+                  "betOffers": payload["betOffers"]}
+        payload = {"events": [entree]}
     return parser_liste(payload, operateur, releve_le)
+
+
+def collecter_evenement(operateur: str, event_id: int | str,
+                        ouvrir=None) -> list[Releve]:
+    """Détail complet des marchés d'un événement (betoffer/event).
+
+    Réservé aux événements appariés avec une référence : un appel par
+    événement, 3 s entre appels d'un même cycle (la cadence des cycles
+    est gérée par le planificateur). Le listView ne donne que les
+    lignes principales ; le détail expose tous les marchés (totaux par
+    ligne, handicaps, mi-temps…) nécessaires à la correspondance fine.
+    """
+    payload = get_json(url_evenement(operateur, event_id),
+                       delai_min_s=DELAI_ENTRE_CHEMINS_S, ouvrir=ouvrir)
+    if not isinstance(payload, dict):
+        raise CollecteError("réponse Kambi inattendue (pas un objet JSON)")
+    return parser_evenement(payload, operateur)
 
 
 def collecter(operateur: str = "svenskaspel", chemin: str = "tennis/atp/all/all",
@@ -126,8 +152,6 @@ CHEMINS_MULTI = [
     "tennis/all/all/all",
     "handball/all/all/all",
 ]
-DELAI_ENTRE_CHEMINS_S = 3.0
-
 
 def collecter_multi(operateur: str = "pmusportsfr", chemins: list[str] | None = None,
                     ouvrir=None) -> list[Releve]:

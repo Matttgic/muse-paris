@@ -73,3 +73,19 @@ stratégie, et écrit une `Detection` dans le journal — prise ou rejetée
 avec motif. La clôture est relue dans l'archive : dernière cote de la
 référence avant le début, dans la fenêtre 0–30 min, clôtures figées
 exclues.
+
+## Cycle paper (un passage)
+
+```bash
+python -m muse_paris.cycle --une-fois          # collecte + correspondance + S1/S4 + journal + clôtures
+python -m muse_paris.cycle --une-fois --sans-profondeur
+python -m muse_paris.rapport                   # verdicts vs critères pré-enregistrés
+```
+
+Le cycle apparie Kambi ↔ Polymarket (confiance ≥ 0,75, débuts à
+±30 min), appelle le détail Kambi (`betoffer/event`) pour les seuls
+événements appariés, journalise toutes les détections S1/S4 (prises et
+rejets motivés) et remplit les clôtures des événements commencés depuis
+l'archive. Durée d'un passage : ~2-3 minutes (délais polis inclus).
+La répétition des passages (collecte continue) n'est pas automatisée
+dans ce dépôt : c'est une décision d'exploitation séparée.
