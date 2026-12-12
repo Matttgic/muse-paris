@@ -79,7 +79,7 @@ RECENCE_CLOTURE_H = 2.0       # l'archive doit avoir vu l'événement <= 2 h ava
 # cet écart (voir docs/FOURNISSEURS_COTES.md §6.2 et LANCEMENT.md).
 # Passer à True avant l'initialisation de l'époque si validé :
 # l'empreinte des paramètres couvre ce choix.
-BETCLIC_POST_VALIDE = False
+BETCLIC_POST_VALIDE = True  # validé par Matt le 2026-12-12 (versions FR vérifiées par recoupement)
 
 # Marchés des books -> famille comparable à la référence.
 _FAMILLES_KAMBI = {
