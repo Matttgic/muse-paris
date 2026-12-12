@@ -530,3 +530,32 @@ perte, vérifié). Repli curl ajouté dans `get_json` (même UA, même URL,
 uniquement après échec urllib). Sans référence, un passage produit des
 détections mais aucune prise mesurable : la santé des sources de
 référence est donc un indicateur de premier rang, pas un détail.
+
+## §C25 — Challenge du 2026-12-13 (jour 1 officiel)
+
+Relecture hostile après les premiers passages officiels :
+- **Betclic tombait en « réponse vide »** : même troncature proxy que
+  §C24, mais sur le POST gRPC-web (la boucle de lecture gardait le lu,
+  et le lu était vide). Repli curl ajouté au POST, vérifié en réel
+  (414 relevés sur 3 matchs). Leçon répétée : toute lecture réseau
+  doit avoir un chemin de repli ou un échec propre par source.
+- **Les 6 premières prises reposent sur Polymarket, pas Pinnacle**
+  (Pinnacle était tronqué ce passage-là) : leur CLV de référence sera
+  mesurée contre la clôture Polymarket, plus faible. Accepté et
+  journalisé (`reference_source`), mais si Pinnacle reste fragile,
+  S1/S4 valideront contre un étalon dégradé — à surveiller dans les
+  rapports (part des prises par source de référence).
+- **PMU en timeouts répétés la nuit** : `collecter()` rend 0 relevé
+  proprement quand il n'y a pas de course, mais les timeouts comptent
+  comme échecs ; S3 ne doit pas être jugée sur des nuits sans courses.
+  Le rapport distingue déjà les jours actifs.
+- **S2 : 2 599 détections, 0 prise** : le volume de détections steam
+  est élevé mais aucune n'a passé le filtre EV — cohérent avec un
+  marché qui bouge sans retard exploitable à notre cadence, ou avec
+  un seuil trop strict. Le critère d'abandon (< 0,5 signal/jour)
+  tranchera ; ne pas assouplir en cours d'époque.
+- **Cadence effective ~20 min** (passages de 13-21 min) : les
+  clôtures capturées sont donc à ~20 min du coup d'envoi au mieux.
+  Accepté dans les paramètres figés, mais la CLV mesurée est une CLV
+  « à 20 min », pas la clôture exacte — biais conservateur (elle
+  sous-estime l'edge plutôt qu'elle ne l'invente).

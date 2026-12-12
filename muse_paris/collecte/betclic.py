@@ -438,8 +438,31 @@ def _post_grpc(methode: str, payload: bytes, ouvrir=None) -> bytes:
     except (urllib.error.URLError, OSError, TimeoutError, http.client.HTTPException) as e:
         raise CollecteError(f"Betclic {type(e).__name__}: {e}") from e
     if not brut:
+        # Même troncature proxy que §C24 sur les réponses chunked :
+        # repli curl (POST binaire via stdin, mêmes en-têtes).
+        brut = bytearray(_post_curl(url, corps, requete.headers) or b"")
+    if not brut:
         raise CollecteError(f"Betclic : réponse vide sur {methode}")
     return bytes(brut)
+
+
+def _post_curl(url: str, corps: bytes, headers: dict) -> bytes | None:
+    import shutil
+    import subprocess
+    curl = shutil.which("curl")
+    if not curl:
+        return None
+    args = [curl, "-sS", "--max-time", str(TIMEOUT_S + 10),
+            "--data-binary", "@-"]
+    for k, v in headers.items():
+        args += ["-H", f"{k}: {v}"]
+    args.append(url)
+    try:
+        r = subprocess.run(args, input=corps, capture_output=True,
+                           timeout=TIMEOUT_S + 20)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return r.stdout or None
 
 
 def lister_matchs(sport: str = "football", offset: int = 0, taille: int = 40,
