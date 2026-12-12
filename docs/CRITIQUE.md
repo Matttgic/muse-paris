@@ -522,3 +522,11 @@ comptage officiel n'est pas relancé — aucun passage réussi n'avait
 encore été compté au moment du correctif. Leçon : tester les chemins
 d'erreur réseau avec les vraies classes d'exceptions de la stdlib,
 pas seulement URLError.
+
+Suite §C24 : la capture d'`HTTPException` a transformé le crash en
+échec propre, mais la référence Pinnacle restait tronquée par le proxy
+d'egress sous urllib (chunked cassé sur ~500 Ko ; curl traverse sans
+perte, vérifié). Repli curl ajouté dans `get_json` (même UA, même URL,
+uniquement après échec urllib). Sans référence, un passage produit des
+détections mais aucune prise mesurable : la santé des sources de
+référence est donc un indicateur de premier rang, pas un détail.

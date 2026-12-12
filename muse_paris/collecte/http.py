@@ -11,6 +11,8 @@ Règles du projet :
 from __future__ import annotations
 
 import json
+import shutil
+import subprocess
 import time
 import http.client
 import urllib.error
@@ -24,6 +26,24 @@ _dernier_appel: dict[str, float] = {}
 
 class CollecteError(Exception):
     """Échec de récupération (réseau, HTTP, JSON illisible)."""
+
+
+def _via_curl(url: str, timeout_s: float) -> bytes | None:
+    """Repli curl pour les réponses que le proxy tronque sous urllib."""
+    curl = shutil.which("curl")
+    if not curl:
+        return None
+    try:
+        r = subprocess.run(
+            [curl, "-sS", "--max-time", str(int(timeout_s) + 10),
+             "-H", f"User-Agent: {USER_AGENT}",
+             "-H", "Accept: application/json", url],
+            capture_output=True, timeout=timeout_s + 20)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if r.returncode != 0 or not r.stdout:
+        return None
+    return r.stdout
 
 
 def get_json(url: str, delai_min_s: float = 2.0, timeout_s: float = TIMEOUT_S,
@@ -45,11 +65,16 @@ def get_json(url: str, delai_min_s: float = 2.0, timeout_s: float = TIMEOUT_S,
                 brut = r.read()
             break
         except http.client.IncompleteRead as e:
-            # Réponse tronquée (proxy/réseau) : une seconde tentative suffit
-            # presque toujours ; sinon échec propre en CollecteError.
+            # Réponse tronquée : le proxy d'egress casse le chunked
+            # d'urllib sur les grosses réponses (Pinnacle, constaté le
+            # 2026-12-12, CRITIQUE §C24). Repli curl (même UA honnête,
+            # même URL) qui traverse le proxy sans troncature.
             if tentative == 2:
-                _dernier_appel[hote] = horloge()
-                raise CollecteError(f"IncompleteRead: {e}") from e
+                brut = _via_curl(url, timeout_s)
+                if brut is None:
+                    _dernier_appel[hote] = horloge()
+                    raise CollecteError(f"IncompleteRead: {e}") from e
+                break
             pause(2.0)
         except (urllib.error.URLError, OSError, TimeoutError,
                 http.client.HTTPException) as e:
