@@ -230,3 +230,37 @@ def lire_releves(chemin: str | Path, fenetre_jours: float | None = None,
         except (TypeError, ValueError):
             continue
     return out
+
+
+def compacter_archive(chemin: str | Path, jours: float = 21.0) -> dict:
+    """Réécrit l'archive en ne gardant que les ``jours`` derniers jours.
+
+    Réécriture atomique (fichier temporaire + renommage) : un crash
+    pendant le compactage laisse l'archive d'origine intacte. Les
+    lignes illisibles ou sans horodatage sont écartées (elles ne
+    servent déjà à rien : les lecteurs les ignorent). Rend
+    {avant, apres, octets_avant, octets_apres}.
+    """
+    chemin = Path(chemin)
+    if not chemin.exists():
+        return {"avant": 0, "apres": 0, "octets_avant": 0, "octets_apres": 0}
+    seuil = (datetime.now(timezone.utc) - timedelta(days=jours)).isoformat(
+        timespec="seconds")
+    octets_avant = chemin.stat().st_size
+    tmp = chemin.with_suffix(".tmp")
+    avant = apres = 0
+    with chemin.open(encoding="utf-8") as src, \
+            tmp.open("w", encoding="utf-8") as dst:
+        for ligne in src:
+            avant += 1
+            try:
+                d = json.loads(ligne)
+            except json.JSONDecodeError:
+                continue
+            if (d.get("releve_le") or "") >= seuil:
+                dst.write(ligne if ligne.endswith("\n") else ligne + "\n")
+                apres += 1
+    tmp.replace(chemin)
+    return {"avant": avant, "apres": apres,
+            "octets_avant": octets_avant,
+            "octets_apres": chemin.stat().st_size}

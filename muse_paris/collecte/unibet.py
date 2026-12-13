@@ -46,7 +46,7 @@ import urllib.error
 import urllib.request
 
 from .base import Releve, maintenant_iso
-from .http import USER_AGENT, CollecteError, get_json
+from .http import get_texte, USER_AGENT, CollecteError, get_json
 
 BASE = "https://www.unibet.fr"
 URL_LIVE = f"{BASE}/services-api/sportsbookdata/current/events/live/topmarket"
@@ -271,19 +271,14 @@ def _get_html(url: str, ouvrir=None, horloge=time.monotonic, pause=time.sleep) -
         reste = DELAI_ENTRE_PAGES_S - (horloge() - avant)
         if reste > 0:
             pause(reste)
-    requete = urllib.request.Request(url, headers={"User-Agent": USER_AGENT,
-                                                   "Accept": "text/html"})
-    ouvrir = ouvrir or urllib.request.urlopen
     try:
-        with ouvrir(requete, timeout=TIMEOUT_S) as r:
-            brut = r.read(4_000_000)
-    except urllib.error.HTTPError as e:
-        raise CollecteError(f"Unibet HTTP {e.code} sur {url}") from e
-    except (urllib.error.URLError, OSError, TimeoutError, http.client.HTTPException) as e:
-        raise CollecteError(f"Unibet {type(e).__name__}: {e}") from e
+        return get_texte(url, ouvrir=ouvrir,
+                         headers={"Accept": "text/html"},
+                         timeout=TIMEOUT_S)
+    except CollecteError as e:
+        raise CollecteError(f"Unibet {e}") from e
     finally:
         _dernier_appel[hote] = horloge()
-    return brut.decode("utf-8", "ignore")
 
 
 def collecter_evenement(chemin: str, ouvrir=None) -> list[Releve]:

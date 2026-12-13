@@ -565,3 +565,38 @@ Relecture hostile après les premiers passages officiels :
   curl d'abord (urllib en repli) et plafond ramené à 8 matchs par
   passage. Le plafond de matchs Betclic n'est pas un paramètre de
   stratégie figé ; il borne le temps, pas les critères.
+
+## §C26 — Durcissement de la collecte (demande de Matt, 2026-12-13)
+
+Matt exige une collecte « vraiment solide, pas de pannes ». Audit des
+modes de défaillance observés en jour 1 et correctifs :
+- **Séquentiel = fragile** : une source lente (Betclic ~35 s/appel)
+  retardait toutes les autres, un passage a duré 26 min. Collecte
+  désormais **parallèle** (books entre eux, références entre elles,
+  ligues Pinnacle en 6 fils) ; l'écriture archive reste séquentielle
+  dans le fil principal. Passage réel mesuré : ~10 min contre 17-26.
+- **Panne transitoire = source perdue pour le passage** (Winamax
+  RemoteDisconnected). Chaque source a maintenant une **reprise**
+  (2 tentatives) et un **budget temps** (600 s/tentative) : une
+  source qui pend est déclarée en erreur sans bloquer le passage.
+  Une exception inattendue d'une source devient une CollecteError
+  journalisée, jamais un crash du passage.
+- **Repli curl généralisé** : `get_json` et le nouveau `get_texte`
+  retombent sur curl pour toute erreur réseau (reset, timeout,
+  troncature), pas seulement IncompleteRead. Unibet passe par
+  `get_texte`. Le test réel a attrapé un bug de signature dans ce
+  repli avant mise en production — d'où la règle : tout correctif
+  réseau se vérifie par un passage réel, pas seulement par les tests.
+- **Archive sans borne** : seul la lecture était fenêtrée (21 j), le
+  fichier grossissait indéfiniment (174 Mo au jour 1). Compactage
+  atomique quotidien ajouté au lanceur.
+- **Surveillance** : watchdog passé de 30 à 10 min (réinstallation du
+  service après remplacement de VM), alerte si un passage dépasse
+  45 min, durées par source et par phase journalisées à chaque
+  passage pour diagnostiquer sans deviner.
+- Limite honnête : « zéro panne » n'existe pas avec des endpoints
+  publics non documentés. L'objectif réel est : aucune panne ne
+  contamine les mesures, aucune ne passe inaperçue, et la collecte
+  repart seule. Les sources fragiles (Unibet DataDome, Pinnacle
+  guest, Betclic POST) restent des risques assumés et mesurés par
+  `sante.json`.

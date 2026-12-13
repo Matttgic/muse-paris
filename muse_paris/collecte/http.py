@@ -78,6 +78,12 @@ def get_json(url: str, delai_min_s: float = 2.0, timeout_s: float = TIMEOUT_S,
             pause(2.0)
         except (urllib.error.URLError, OSError, TimeoutError,
                 http.client.HTTPException) as e:
+            # Connexion coupée, reset, timeout : le repli curl traverse
+            # souvent là où urllib échoue (même proxy, autre pile).
+            if ouvrir is urllib.request.urlopen:
+                brut = _via_curl(url, timeout_s)
+                if brut is not None:
+                    break
             _dernier_appel[hote] = horloge()
             raise CollecteError(f"{type(e).__name__}: {e}") from e
     _dernier_appel[hote] = horloge()
@@ -85,3 +91,24 @@ def get_json(url: str, delai_min_s: float = 2.0, timeout_s: float = TIMEOUT_S,
         return json.loads(brut.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError) as e:
         raise CollecteError(f"JSON illisible depuis {hote}: {e}") from e
+
+
+def get_texte(url: str, ouvrir=None, headers: dict | None = None,
+              timeout: float = TIMEOUT_S) -> str:
+    """GET texte robuste : urllib, repli curl si lecture tronquée (§C24)."""
+    requete = urllib.request.Request(
+        url, headers={"User-Agent": USER_AGENT, **(headers or {})})
+    ouvrir = ouvrir or urllib.request.urlopen
+    try:
+        with ouvrir(requete, timeout=timeout) as r:
+            brut = r.read(4_000_000)
+    except urllib.error.HTTPError as e:
+        raise CollecteError(f"HTTP {e.code} sur {url}") from e
+    except (urllib.error.URLError, OSError, TimeoutError,
+            http.client.HTTPException) as e:
+        if ouvrir is not urllib.request.urlopen:
+            raise CollecteError(f"{type(e).__name__}: {e}") from e
+        brut = _via_curl(url, timeout)
+        if brut is None:
+            raise CollecteError(f"{type(e).__name__}: {e}") from e
+    return brut.decode("utf-8", "ignore")

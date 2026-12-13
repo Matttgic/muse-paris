@@ -50,9 +50,11 @@ from __future__ import annotations
 
 import argparse
 import json
+import time
 import re
 import sys
 from collections import Counter, defaultdict
+from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturTimeout
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -630,6 +632,71 @@ def _ecrire_rejets(rejets: list[dict], source: str, chemin: Path) -> None:
                                ensure_ascii=False) + "\n")
 
 
+
+BUDGET_SOURCE_S = 600.0        # plafond par source et par tentative
+BUDGET_PROFONDEUR_S = 240.0    # plafond total de la phase profondeur
+
+
+def _avec_garde(nom: str, fonction, budget_s: float = BUDGET_SOURCE_S,
+                tentatives: int = 2, pause=time.sleep):
+    """Exécute une collecte avec reprise et budget temps.
+
+    Une panne transitoire (connexion coupée, timeout) ne doit pas
+    coûter toute la source pour le passage : une seconde tentative
+    après courte pause. Le budget borne chaque tentative : une source
+    qui pend ne peut plus retarder tout le passage indéfiniment.
+    Lève CollecteError si les deux tentatives échouent.
+    """
+    derniere: Exception | None = None
+    for essai in range(tentatives):
+        if essai:
+            pause(5.0)
+        ex = ThreadPoolExecutor(max_workers=1)
+        futur = ex.submit(fonction)
+        try:
+            return futur.result(timeout=budget_s)
+        except FuturTimeout:
+            derniere = CollecteError(
+                f"{nom} : budget de {budget_s:.0f} s dépassé")
+        except CollecteError as e:
+            derniere = e
+        finally:
+            # Ne pas attendre un fil pendu : il finira (ou mourra avec
+            # ses timeouts réseau) sans retarder le passage.
+            ex.shutdown(wait=False, cancel_futures=True)
+    raise derniere if derniere else CollecteError(f"{nom} : échec inconnu")
+
+
+def _collecter_parallele(taches: dict) -> dict:
+    """Lance les collectes indépendantes en parallèle.
+
+    ``taches`` : {nom: fonction sans argument}. Rend
+    {nom: résultat} pour les succès et {nom: CollecteError} pour les
+    échecs — une source en panne n'empêche jamais les autres.
+    """
+    resultats: dict = {}
+    if not taches:
+        return resultats
+    debuts: dict = {}
+
+    def _chronometre(nom, fn):
+        debuts[nom] = time.monotonic()
+        return _avec_garde(nom, fn)
+
+    with ThreadPoolExecutor(max_workers=min(8, len(taches))) as ex:
+        futurs = {nom: ex.submit(_chronometre, nom, fn)
+                  for nom, fn in taches.items()}
+        for nom, futur in futurs.items():
+            try:
+                resultats[nom] = futur.result()
+            except CollecteError as e:
+                resultats[nom] = e
+            except Exception as e:  # jamais laisser une source tuer le passage
+                resultats[nom] = CollecteError(f"{nom} {type(e).__name__}: {e}")
+    resultats["__durees__"] = {
+        nom: round(time.monotonic() - debuts[nom], 1) for nom in debuts}
+    return resultats
+
 def _collecter_books(ouvrir, resume: dict, archive: Path,
                      chemin_rejets: Path) -> dict[str, list[Releve]]:
     """Collecte les books FR jouables disponibles. {book: relevés}."""
@@ -663,10 +730,13 @@ def _collecter_books(ouvrir, resume: dict, archive: Path,
             _ecrire_rejets(rejets, book, chemin_rejets)
         books[book] = valides
 
-    try:
-        _enregistrer("kambi", kambi.collecter_multi("pmusportsfr", ouvrir=ouvrir))
-    except CollecteError as e:
-        resume["erreurs"]["kambi"] = str(e)
+    # Collecte parallèle : les sources sont indépendantes, une lente
+    # (Betclic ~35 s/appel) ne retarde plus les autres ; chacune a sa
+    # reprise et son budget (_avec_garde). L'écriture archive reste
+    # séquentielle, dans le fil principal.
+    taches: dict = {
+        "kambi": lambda: kambi.collecter_multi("pmusportsfr", ouvrir=ouvrir),
+    }
     # Books FR supplémentaires : adaptateurs optionnels (présents quand
     # leur voie d'accès propre est établie, voir FOURNISSEURS_COTES.md).
     books_fr = ["winamax", "unibet"] + (["betclic"] if BETCLIC_POST_VALIDE else [])
@@ -675,10 +745,14 @@ def _collecter_books(ouvrir, resume: dict, archive: Path,
             module = __import__(f"muse_paris.collecte.{book}", fromlist=["collecter"])
         except ImportError:
             continue
-        try:
-            _enregistrer(book, module.collecter(ouvrir=ouvrir))
-        except CollecteError as e:
-            resume["erreurs"][book] = str(e)
+        taches[book] = (lambda m=module: m.collecter(ouvrir=ouvrir))
+    resultats = _collecter_parallele(taches)
+    resume["durees_sources"] = resultats.pop("__durees__", {})
+    for nom, resultat in resultats.items():
+        if isinstance(resultat, CollecteError):
+            resume["erreurs"][nom] = str(resultat)
+        else:
+            _enregistrer(nom, resultat)
     return books
 
 
@@ -695,7 +769,9 @@ def passage(archive: str | Path = "data/releves.jsonl",
                     "clotures_reference": 0, "doublons_ignores": 0,
                     "profondeur_evenements": 0, "detections_par_strategie": {},
                     "phase": phase}
+    _t0 = time.monotonic()
     books = _collecter_books(ouvrir, resume, archive, chemin_rejets)
+    resume["durees_phases"] = {"books": round(time.monotonic() - _t0, 1)}
     rel_kambi = books.get("kambi", [])
     rel_poly: list[Releve] = []
     rel_pinn: list[Releve] = []
@@ -713,37 +789,48 @@ def passage(archive: str | Path = "data/releves.jsonl",
             _ecrire_rejets(rejets, source, chemin_rejets)
         return valides
 
+    taches_ref: dict = {
+        "polymarket": lambda: polymarket.collecter(limite=50, pages=3, ouvrir=ouvrir),
+        "pmu": lambda: pmu.collecter_prochaine_detaille(ouvrir=ouvrir),
+    }
     if avec_pinnacle:
-        try:
-            from .collecte import pinnacle
-            compteur: Counter = Counter()
-            vus_ev: set[str] = set()
-            for r in rel_kambi:
-                if r.evenement_id not in vus_ev:
-                    vus_ev.add(r.evenement_id)
-                    compteur[r.extra.get("chemin") or ""] += 1
-            ligues = pinnacle.ligues_pour_chemins(dict(compteur))
-            if any(c.startswith("tennis/") for c in compteur):
-                try:
-                    ligues += [l for l in pinnacle.ligues_tennis(ouvrir=ouvrir)
-                               if l not in ligues]
-                except CollecteError as e:
-                    resume["erreurs"]["pinnacle_tennis"] = str(e)
-            resume["ligues_pinnacle"] = len(ligues)
-            rel_pinn = _enregistrer("pinnacle", pinnacle.collecter_multi(ligues, ouvrir=ouvrir, periodes=(0,)))
-        except CollecteError as e:
-            resume["erreurs"]["pinnacle"] = str(e)
-    try:
-        rel_poly = _enregistrer("polymarket", polymarket.collecter(limite=50, pages=3, ouvrir=ouvrir))
-    except CollecteError as e:
-        resume["erreurs"]["polymarket"] = str(e)
-    try:
-        detail_pmu = pmu.collecter_prochaine_detaille(ouvrir=ouvrir)
+        from .collecte import pinnacle
+        compteur: Counter = Counter()
+        vus_ev: set[str] = set()
+        for r in rel_kambi:
+            if r.evenement_id not in vus_ev:
+                vus_ev.add(r.evenement_id)
+                compteur[r.extra.get("chemin") or ""] += 1
+        ligues = pinnacle.ligues_pour_chemins(dict(compteur))
+        if any(c.startswith("tennis/") for c in compteur):
+            try:
+                ligues += [l for l in pinnacle.ligues_tennis(ouvrir=ouvrir)
+                           if l not in ligues]
+            except CollecteError as e:
+                resume["erreurs"]["pinnacle_tennis"] = str(e)
+        resume["ligues_pinnacle"] = len(ligues)
+        taches_ref["pinnacle"] = (
+            lambda: pinnacle.collecter_multi(ligues, ouvrir=ouvrir, periodes=(0,)))
+    _t0 = time.monotonic()
+    resultats_ref = _collecter_parallele(taches_ref)
+    resume.setdefault("durees_sources", {}).update(
+        resultats_ref.pop("__durees__", {}))
+    resume["durees_phases"]["references"] = round(time.monotonic() - _t0, 1)
+    if isinstance(resultats_ref.get("pinnacle"), CollecteError):
+        resume["erreurs"]["pinnacle"] = str(resultats_ref["pinnacle"])
+    elif "pinnacle" in resultats_ref:
+        rel_pinn = _enregistrer("pinnacle", resultats_ref["pinnacle"])
+    if isinstance(resultats_ref.get("polymarket"), CollecteError):
+        resume["erreurs"]["polymarket"] = str(resultats_ref["polymarket"])
+    elif "polymarket" in resultats_ref:
+        rel_poly = _enregistrer("polymarket", resultats_ref["polymarket"])
+    if isinstance(resultats_ref.get("pmu"), CollecteError):
+        resume["erreurs"]["pmu"] = str(resultats_ref["pmu"])
+    elif "pmu" in resultats_ref:
+        detail_pmu = resultats_ref["pmu"]
         detail_pmu["releves"] = _enregistrer("pmu", detail_pmu["releves"])
         if detail_pmu.get("sans_course"):
             resume.setdefault("sources_sans_activite", []).append("pmu")
-    except CollecteError as e:
-        resume["erreurs"]["pmu"] = str(e)
 
     journal = Journal(journal_chemin)
     existantes = [d for d in journal.lire() if d.phase == phase]
@@ -831,6 +918,7 @@ def passage(archive: str | Path = "data/releves.jsonl",
             resume["couverture_appariement"] = detail["couverture"]
 
         depth_releves: list[Releve] = []
+        debut_profondeur = time.monotonic()
         for ev_book, (app, source, ref) in appariements.items():
             rels = list(par_book[ev_book])
             # Stratégies pré-match : un événement déjà commencé n'est pas
@@ -841,7 +929,8 @@ def passage(archive: str | Path = "data/releves.jsonl",
             if debut_dt is not None and debut_dt <= maintenant:
                 resume["evenements_commences_ignores"] += 1
                 continue
-            if profondeur and book == "kambi" and _profondeur_utile(rels, ref):
+            if (profondeur and book == "kambi" and _profondeur_utile(rels, ref)
+                    and time.monotonic() - debut_profondeur < BUDGET_PROFONDEUR_S):
                 # Profondeur seulement si le listView ne couvre pas un
                 # marché de la référence : avec ~160 événements appariés,
                 # un appel systématique par événement dépasserait le

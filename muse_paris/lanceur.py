@@ -53,7 +53,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-from .collecte.base import maintenant_iso
+from .collecte.base import compacter_archive, maintenant_iso
 from .cycle import passage
 from .journal import VERSION_SCHEMA
 
@@ -280,6 +280,7 @@ def boucle(intervalle_min: float = INTERVALLE_DEFAUT_MIN,
     _arret_demande = False
     intervalle_s = intervalle_min * 60.0
     n = 0
+    dernier_compactage = ""
     while not _arret_demande:
         debut = time.monotonic()
         ligne: dict = {"debut": maintenant_iso(), "passage": n + 1, "phase": phase}
@@ -313,9 +314,23 @@ def boucle(intervalle_min: float = INTERVALLE_DEFAUT_MIN,
             faites = sauvegarder(archive, journal, dossier_sauvegardes)
             if faites:
                 ligne["sauvegardes"] = faites
+            # Compactage de l'archive (fenêtre 21 j) une fois par jour :
+            # sans lui le fichier grossit sans borne et finit par
+            # ralentir chaque lecture.
+            jour = maintenant_iso()[:10]
+            if jour != dernier_compactage:
+                dernier_compactage = jour
+                try:
+                    ligne["compactage"] = compacter_archive(archive)
+                except OSError as e:
+                    ligne["compactage_erreur"] = f"{type(e).__name__}: {e}"
         except Exception as e:                  # un passage raté ne tue pas la boucle
             ligne["erreur_passage"] = f"{type(e).__name__}: {e}"
         ligne["duree_s"] = round(time.monotonic() - debut, 1)
+        if ligne["duree_s"] > 2700:   # passage anormalement long
+            ligne["alerte_duree"] = (
+                f"passage de {ligne['duree_s'] / 60:.0f} min "
+                "(budgets sources à vérifier)")
         journaliser(ligne)
         n += 1
         if max_passages is not None and n >= max_passages:

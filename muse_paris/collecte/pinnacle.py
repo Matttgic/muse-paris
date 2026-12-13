@@ -436,18 +436,25 @@ def collecter_multi(ligue_ids=None, ouvrir=None,
     vus: set[tuple] = set()
     out: list[Releve] = []
     premiere_erreur: CollecteError | None = None
-    for ligue_id in ligue_ids:
-        try:
-            releves = collecter(ligue_id, ouvrir=ouvrir, periodes=periodes)
-        except CollecteError as e:
-            premiere_erreur = premiere_erreur or e
-            continue
-        for r in releves:
-            cle = (r.evenement_id, r.extra.get("key"), r.selection)
-            if cle in vus:
+    # Ligues en parallèle (6 fils) : 48 ligues en séquentiel coûtaient
+    # plusieurs minutes par passage ; la politesse par ligue (délais
+    # internes) est inchangée.
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=6) as ex:
+        futurs = {lid: ex.submit(collecter, lid, ouvrir=ouvrir,
+                                 periodes=periodes) for lid in ligue_ids}
+        for ligue_id in ligue_ids:
+            try:
+                releves = futurs[ligue_id].result()
+            except CollecteError as e:
+                premiere_erreur = premiere_erreur or e
                 continue
-            vus.add(cle)
-            out.append(r)
+            for r in releves:
+                cle = (r.evenement_id, r.extra.get("key"), r.selection)
+                if cle in vus:
+                    continue
+                vus.add(cle)
+                out.append(r)
     if not out and premiere_erreur is not None:
         raise premiere_erreur
     return out
