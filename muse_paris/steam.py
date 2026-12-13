@@ -119,14 +119,16 @@ def detecter_steam(releves_book: list[Releve], releves_ref: list[Releve],
                    deja_journalisees: set[tuple] | None = None,
                    deja_mise: dict[str, float] | None = None,
                    book: str = "kambi",
-                   bankroll: float = BANKROLL_PAPER) -> list[Detection]:
+                   bankroll: float = BANKROLL_PAPER,
+                   series: dict | None = None) -> list[Detection]:
     """Détections S2 depuis l'archive, pour un book. Fonction pure."""
     deja_journalisees = deja_journalisees or set()
     deja_mise = deja_mise if deja_mise is not None else defaultdict(float)
     if not releves_book or not releves_ref:
         return []
     corr = apparier(releves_book, releves_ref)
-    series = _series_reference(releves_ref, source_ref)
+    if series is None:
+        series = _series_reference(releves_ref, source_ref)
     par_book: dict[tuple, list[Releve]] = defaultdict(list)
     equipes_par_ev: dict[str, tuple[str, str] | None] = {}
     for r in releves_book:

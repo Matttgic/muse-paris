@@ -74,6 +74,44 @@ LIQUIDITE_MIN = 1000.0        # liquidité Polymarket minimale pour une référe
 AGE_REFERENCE_MAX_S = 6 * 3600.0   # référence plus vieille que 6 h = périmée
 MISE_PLATE_TURF = 10.0        # S3 : mise plate paper (Kelly turf = modèle calibré d'abord)
 FENETRE_ARCHIVE_JOURS = 21.0  # fenêtre lue par passage (clôtures, S2, résultats)
+FENETRE_STEAM_H = 6.0  # §C30 : mouvements ≤ 60 min détectés au passage suivant ;
+                        # 6 h + graine couvrent largement les trous de collecte
+                        # 24 h + graine d'état suffisent et bornent le coût
+_CACHE_ARCHIVE = None  # CacheArchive du processus (lecture incrémentale)
+
+
+def _archive_recente(archive):
+    global _CACHE_ARCHIVE
+    from .collecte.base import CacheArchive
+    if _CACHE_ARCHIVE is None:
+        _CACHE_ARCHIVE = CacheArchive()
+    return _CACHE_ARCHIVE.lire(archive, fenetre_jours=FENETRE_ARCHIVE_JOURS)
+
+
+def _fenetre_steam(releves, heures=FENETRE_STEAM_H):
+    """Relevés des dernières ``heures`` + graine d'état cumulatif.
+
+    La série de référence S2 est cumulative (dernier prix connu par
+    sélection) : tronquer sans graine ferait disparaître des marchés
+    dont le dernier relevé précède la fenêtre. La graine = dernier
+    relevé de chaque (source, événement, marché, sélection, ligne)
+    avant la fenêtre ; les mouvements entièrement antérieurs à la
+    fenêtre ont déjà été journalisés aux passages précédents.
+    """
+    if not releves:
+        return releves
+    seuil = (datetime.now(timezone.utc) - timedelta(hours=heures)).isoformat(timespec="seconds")
+    graines: dict[tuple, object] = {}
+    recents = []
+    for r in releves:
+        if r.releve_le >= seuil:
+            recents.append(r)
+        else:
+            cle = (r.source, r.evenement_id, r.marche, r.selection, r.ligne)
+            actuel = graines.get(cle)
+            if actuel is None or actuel.releve_le <= r.releve_le:  # égalité : le dernier écrit gagne (comme le tri stable du plein)
+                graines[cle] = r
+    return list(graines.values()) + recents
 RECENCE_CLOTURE_H = 2.0       # l'archive doit avoir vu l'événement <= 2 h avant le début
 # Betclic parle en POST gRPC-web (protocole de son front, lectures
 # pures) : écart formel à la règle « GET publics » du projet.
@@ -559,10 +597,10 @@ def capturer_clotures_reference(detections: list[Detection], archive: list[Relev
     d'événements archive.
     """
     maintenant = maintenant or datetime.now(timezone.utc)
-    par_source: dict[str, list[Releve]] = defaultdict(list)
+    par_evenement: dict[tuple, list[Releve]] = defaultdict(list)
     for r in archive:
         if r.source in ("polymarket", "pinnacle"):
-            par_source[r.source].append(r)
+            par_evenement[(r.source, r.evenement_id)].append(r)
     noms_book = {(r.source.split(":", 1)[0], r.evenement_id): r.evenement
                  for r in archive if r.source not in ("polymarket", "pinnacle", "pmu")}
     noms_ref = {r.evenement_id: r.evenement for r in archive
@@ -575,8 +613,7 @@ def capturer_clotures_reference(detections: list[Detection], archive: list[Relev
         debut = _instant(d.debut_evenement)
         if debut is None or debut > maintenant:
             continue
-        rels = [r for r in par_source.get(d.reference_source, [])
-                if r.evenement_id == d.evenement_reference]
+        rels = par_evenement.get((d.reference_source, d.evenement_reference), [])
         if not rels:
             continue
         # État cumulatif : dernier relevé de chaque (marché, sélection, ligne)
@@ -866,7 +903,9 @@ def passage(archive: str | Path = "data/releves.jsonl",
 
     _t_phase = time.monotonic()
     journal = Journal(journal_chemin)
-    existantes = [d for d in journal.lire() if d.phase == phase]
+    toutes = journal.lire()
+    existantes = [d for d in toutes if d.phase == phase]
+    journalisees_passage: list[Detection] = []
     if journal.lignes_illibles:
         resume["journal_lignes_illibles"] = journal.lignes_illibles
     bankroll = bankroll_courante(existantes)
@@ -905,6 +944,7 @@ def passage(archive: str | Path = "data/releves.jsonl",
             s = resume["detections_par_strategie"]
             s[d.strategie] = s.get(d.strategie, 0) + 1
         journal.ajouter_lot(lot)
+        journalisees_passage.extend(lot)
 
     refs_pinn = references_pinnacle(rel_pinn) if rel_pinn else {}
     refs_poly = references_polymarket(rel_poly) if rel_poly else {}
@@ -1011,33 +1051,38 @@ def passage(archive: str | Path = "data/releves.jsonl",
     resume["durees_phases"]["detections"] = round(time.monotonic() - _t_phase, 1)
     _t_phase = time.monotonic()
 
-    # Archive récente : une seule lecture fenêtrée pour S2, clôtures, résultats.
-    archive_recente = lire_releves(archive, fenetre_jours=FENETRE_ARCHIVE_JOURS)
+    # Archive récente : lecture incrémentale (§C30) pour S2, clôtures,
+    # résultats. Le cache ne re-parse que les relevés ajoutés.
+    archive_recente = _archive_recente(archive)
 
-    # S2 steam : sur l'archive récente, par book (référence prioritaire).
+    # S2 steam : fenêtre 24 h + graine (§C30), séries de référence
+    # construites une fois par source au lieu d'une fois par book.
     try:
-        from .steam import cles_journalisees, detecter_steam
-        cles = cles_journalisees(journal.lire())
+        from .steam import _series_reference, cles_journalisees, detecter_steam
+        cles = cles_journalisees(toutes + journalisees_passage)
+        fenetre = _fenetre_steam(archive_recente)
+        refs_fenetre = {source: [r for r in fenetre if r.source == source]
+                        for source in ("pinnacle", "polymarket")}
+        series_ref = {source: _series_reference(rels, source)
+                      for source, rels in refs_fenetre.items() if rels}
         for book in books:
-            rel_book_arch = [r for r in archive_recente
+            rel_book_arch = [r for r in fenetre
                              if r.source.split(":", 1)[0] == book]
-            for source, rels_ref in (("pinnacle", [r for r in archive_recente
-                                                   if r.source == "pinnacle"]),
-                                     ("polymarket", [r for r in archive_recente
-                                                     if r.source == "polymarket"])):
+            for source, rels_ref in refs_fenetre.items():
                 if not rels_ref or not rel_book_arch:
                     continue
                 dets = detecter_steam(rel_book_arch, rels_ref, source_ref=source,
                                       deja_journalisees=cles,
                                       deja_mise=deja_mise, book=book,
-                                      bankroll=bankroll)
+                                      bankroll=bankroll,
+                                      series=series_ref.get(source))
                 journaliser(dets)
     except Exception as e:      # S2 ne doit jamais casser le passage
         resume["erreurs"]["steam"] = f"{type(e).__name__}: {e}"
     resume["durees_phases"]["archive_s2"] = round(time.monotonic() - _t_phase, 1)
     _t_phase = time.monotonic()
 
-    detections = journal.lire()
+    detections = toutes + journalisees_passage
     phase_dets = [d for d in detections if d.phase == phase]
     n_clot = capturer_clotures(phase_dets, archive_recente)
     n_clot_ref = capturer_clotures_reference(phase_dets, archive_recente)

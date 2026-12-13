@@ -71,6 +71,8 @@ LIGUES_DEFAUT = {
 }
 
 _dernier_appel: dict[str, float] = {}
+import threading as _threading
+_VERROU_DELAI = _threading.Lock()
 
 
 def _prix(v) -> float | None:
@@ -266,11 +268,16 @@ def parser_live(payload: dict, releve_le: str | None = None) -> list[Releve]:
 
 def _get_html(url: str, ouvrir=None, horloge=time.monotonic, pause=time.sleep) -> str:
     hote = urllib.request.urlparse(url).netloc
-    avant = _dernier_appel.get(hote)
-    if avant is not None:
-        reste = DELAI_ENTRE_PAGES_S - (horloge() - avant)
-        if reste > 0:
-            pause(reste)
+    # §C30 : ligues en parallèle — le délai poli par hôte doit rester
+    # sérialisé, sinon 3 fils lisent le même "dernier appel" et
+    # partent ensemble. Le verrou couvre attente + réservation.
+    with _VERROU_DELAI:
+        avant = _dernier_appel.get(hote)
+        if avant is not None:
+            reste = DELAI_ENTRE_PAGES_S - (horloge() - avant)
+            if reste > 0:
+                pause(reste)
+        _dernier_appel[hote] = horloge()
     try:
         return get_texte(url, ouvrir=ouvrir,
                          headers={"Accept": "text/html"},
@@ -334,11 +341,28 @@ def collecter(ligues=None, max_evenements: int = 5, ouvrir=None) -> list[Releve]
     ligues = list(LIGUES_DEFAUT.values()) if ligues is None else list(ligues)
     out: list[Releve] = []
     premiere_erreur: CollecteError | None = None
-    for chemin in ligues:
-        try:
-            out.extend(collecter_ligue(chemin, max_evenements=max_evenements, ouvrir=ouvrir))
-        except CollecteError as e:
-            premiere_erreur = premiere_erreur or e
+
+    def _une(chemin):
+        return collecter_ligue(chemin, max_evenements=max_evenements, ouvrir=ouvrir)
+
+    # §C30 : ligues en parallèle (3 fils) — séquentiel, Unibet coûtait
+    # ~353 s par passage (mesuré 2026-12-13), le premier poste books.
+    # Les délais polis internes à chaque ligue sont inchangés ; le
+    # parallélisme reste borné pour ne pas marteler le site.
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=3) as ex:
+        resultats = list(ex.map(lambda c: _essayer(_une, c), ligues))
+    for rels, err in resultats:
+        if err is not None:
+            premiere_erreur = premiere_erreur or err
+        out.extend(rels)
     if not out and premiere_erreur is not None:
         raise premiere_erreur
     return out
+
+
+def _essayer(fn, chemin):
+    try:
+        return fn(chemin), None
+    except CollecteError as e:
+        return [], e

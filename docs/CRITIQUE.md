@@ -721,3 +721,32 @@ Cadence réelle du 2026-12-13 : passages de ~14 min + intervalle de
 CLV « à ~30 min », plus conservatrice que le « ~20 min » annoncé —
 à rappeler dans les verdicts. Le compactage quotidien §C28, lui,
 fonctionne (`compactage.etat` = 2026-12-13, un seul compactage).
+
+## §C30 — Le traitement local mangeait la cadence (2026-12-13)
+
+**Constat (première attribution §C29, passage 16:58 UTC, 966 s)** :
+la collecte ne représentait que ~450 s ; le reste était du calcul
+local qui croît avec l'historique — archive/S2 269 s,
+clôtures/résultats 173 s, et Unibet 353 s côté sources.
+
+**Mesures sur données réelles (780 300 relevés, avant → après)** :
+lecture d'archive 67 s → 0,2 s en régime établi (cache incrémental :
+seuls les octets ajoutés sont parsés ; compactage = relecture
+complète) ; S2 steam 298 s → 54 s (fenêtre 6 h + graine d'état
+cumulatif, séries de référence construites une fois par source) ;
+clôtures référence 112 s → 18 s (index par événement au lieu d'un
+balayage par détection). Journal lu une fois par passage au lieu de
+trois. Unibet : ligues en parallèle (3 fils, délai poli par hôte
+sérialisé par verrou).
+
+**Ce qui pourrait rendre ces optimisations fausses, et les garde-fous** :
+(1) fenêtre steam : un mouvement à cheval sur la borne pourrait être
+manqué si un trou de collecte dépassait 6 h — les trous observés
+sont ≤ 46 min, et la graine préserve l'état cumulatif ; équivalence
+vérifiée sur données réelles pour les détections récentes.
+(2) cache : une ligne partielle n'est jamais consommée (seules les
+lignes terminées par \n comptent) ; inode ou taille rétrécie force
+une relecture complète — tests dédiés. (3) parallélisme Unibet :
+sans verrou, le délai poli par hôte devenait racy ; verrou ajouté.
+Aucun paramètre de stratégie touché (empreinte inchangée) : ce sont
+des changements d'infrastructure, pas de sélection.

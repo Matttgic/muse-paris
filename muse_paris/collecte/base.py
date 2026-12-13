@@ -211,25 +211,82 @@ def lire_releves(chemin: str | Path, fenetre_jours: float | None = None,
         maintenant = maintenant or datetime.now(timezone.utc)
         seuil = (maintenant - timedelta(days=fenetre_jours)).isoformat(timespec="seconds")
     out: list[Releve] = []
-    champs = set(Releve.__dataclass_fields__)
     for ligne in chemin.read_bytes().splitlines():
-        if not ligne.strip():
-            continue
-        if seuil is not None:
-            m = _RE_RELEVE_LE.search(ligne)
-            if m and m.group(1).decode("utf-8", "replace") < seuil:
-                continue
-        try:
-            data = json.loads(ligne)
-        except json.JSONDecodeError:
-            continue
-        if not isinstance(data, dict):
-            continue
-        try:
-            out.append(Releve(**{k: v for k, v in data.items() if k in champs}))
-        except (TypeError, ValueError):
-            continue
+        r = _parser_ligne(ligne, seuil)
+        if r is not None:
+            out.append(r)
     return out
+
+
+_CHAMPS_RELEVE = set(Releve.__dataclass_fields__)
+
+
+def _parser_ligne(ligne: bytes, seuil: str | None = None) -> Releve | None:
+    if not ligne.strip():
+        return None
+    if seuil is not None:
+        m = _RE_RELEVE_LE.search(ligne)
+        if m and m.group(1).decode("utf-8", "replace") < seuil:
+            return None
+    try:
+        data = json.loads(ligne)
+    except json.JSONDecodeError:
+        return None
+    if not isinstance(data, dict):
+        return None
+    try:
+        return Releve(**{k: v for k, v in data.items() if k in _CHAMPS_RELEVE})
+    except (TypeError, ValueError):
+        return None
+
+
+class CacheArchive:
+    """Lecture incrémentale de l'archive (§C30).
+
+    L'archive est append-only entre compactages : relire et re-parser
+    des centaines de milliers de lignes à chaque passage coûtait
+    ~67 s (mesuré 2026-12-13, 780 000 relevés). Le cache ne parse que
+    les octets ajoutés depuis la lecture précédente ; un compactage
+    (inode ou taille rétrécie) ou toute anomalie force une relecture
+    complète. Le cache vit en mémoire du processus lanceur : un
+    redémarrage repart d'une lecture complète, sans état disque.
+    Seules les lignes complètes (terminées par \n) sont consommées :
+    une écriture en cours n'est jamais parsée à moitié.
+    """
+
+    def __init__(self) -> None:
+        self._inode: int | None = None
+        self._offset = 0
+        self._releves: list[Releve] = []
+
+    def lire(self, chemin: str | Path, fenetre_jours: float | None = None,
+             maintenant: datetime | None = None) -> list[Releve]:
+        chemin = Path(chemin)
+        if not chemin.exists():
+            self._inode, self._offset, self._releves = None, 0, []
+            return []
+        st = chemin.stat()
+        if st.st_ino != self._inode or st.st_size < self._offset:
+            self._inode, self._offset, self._releves = st.st_ino, 0, []
+        if st.st_size > self._offset:
+            with chemin.open("rb") as f:
+                f.seek(self._offset)
+                bloc = f.read()
+            fin = bloc.rfind(b"\n")
+            if fin >= 0:
+                for ligne in bloc[:fin + 1].splitlines():
+                    r = _parser_ligne(ligne)
+                    if r is not None:
+                        self._releves.append(r)
+                self._offset += fin + 1
+        if fenetre_jours is None:
+            return list(self._releves)
+        maintenant = maintenant or datetime.now(timezone.utc)
+        seuil = (maintenant - timedelta(days=fenetre_jours)).isoformat(timespec="seconds")
+        # Élagage mémoire : ne garder que la fenêtre (l'archive disque
+        # reste la source de vérité, relue si la fenêtre s'élargit).
+        self._releves = [r for r in self._releves if r.releve_le >= seuil]
+        return list(self._releves)
 
 
 def compacter_archive(chemin: str | Path, jours: float = 21.0) -> dict:
