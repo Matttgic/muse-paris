@@ -248,9 +248,45 @@ class _Session:
             urllib.request.HTTPCookieProcessor(self._jar)).open
         self._horloge = horloge
         self._pause = pause
+        # Transport curl en réel : le proxy casse la poignée de main
+        # urllib (RemoteDisconnected systématique depuis le
+        # 2026-12-13, §C26) alors que curl passe. Le cookie jar curl
+        # ne porte que le cookie de transport AWSALB, comme avant.
+        self._curl = ouvrir is None
+        self._jar_curl: str | None = None
         self.sid: str | None = None
 
+    def _requete_curl(self, url: str, data: bytes | None = None) -> bytes:
+        import shutil
+        import subprocess
+        import tempfile
+        curl = shutil.which("curl")
+        if not curl:
+            raise CollecteError("Winamax : curl introuvable")
+        if self._jar_curl is None:
+            fd, self._jar_curl = tempfile.mkstemp(prefix="winamax-cookies-")
+            import os
+            os.close(fd)
+        args = [curl, "-sS", "--max-time", str(int(TIMEOUT_S) + 10),
+                "-A", USER_AGENT, "-H", "Accept: */*",
+                "-c", self._jar_curl, "-b", self._jar_curl]
+        if data is not None:
+            args += ["-H", "Content-Type: text/plain;charset=UTF-8",
+                     "--data-binary", "@-"]
+        args.append(url)
+        try:
+            r = subprocess.run(args, input=data, capture_output=True,
+                               timeout=TIMEOUT_S + 20)
+        except (OSError, subprocess.TimeoutExpired) as e:
+            raise CollecteError(f"Winamax curl {type(e).__name__}: {e}") from e
+        if r.returncode != 0:
+            raise CollecteError(
+                f"Winamax curl rc={r.returncode} sur {url.split('?')[0]}")
+        return r.stdout[:4_000_000]
+
     def _requete(self, url: str, data: bytes | None = None) -> bytes:
+        if self._curl:
+            return self._requete_curl(url, data=data)
         headers = {"User-Agent": USER_AGENT, "Accept": "*/*"}
         if data is not None:
             headers["Content-Type"] = "text/plain;charset=UTF-8"

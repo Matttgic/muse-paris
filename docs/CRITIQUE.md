@@ -600,3 +600,9 @@ modes de défaillance observés en jour 1 et correctifs :
   repart seule. Les sources fragiles (Unibet DataDome, Pinnacle
   guest, Betclic POST) restent des risques assumés et mesurés par
   `sante.json`.
+- **Winamax tombé en RemoteDisconnected systématique** (3 passages) :
+  la poignée de main urllib ne passe plus le proxy, curl passe
+  (vérifié : handshake 200). Transport curl avec cookie jar pour la
+  session socket.io en réel ; urllib conservé pour les tests. Leçon
+  §C24/§C25 confirmée une troisième fois : dans cet environnement,
+  curl est le transport fiable, urllib le repli — pas l'inverse.
