@@ -611,3 +611,30 @@ modes de défaillance observés en jour 1 et correctifs :
   borne, la collecte dépassait le budget source (600 s). Bornes
   ajoutées : 20 s par tournoi, 240 s par collecte, rendu partiel
   plutôt qu'échec total. Vérifié en réel : 1 152 relevés en 237 s.
+
+## §C27 — Gardes S3 contournées (2026-12-13, jour 1 officiel)
+
+Audit des 13 premières prises S3 (journal officiel, 2026-12-13) :
+- **Masse inconnue = garde contournée** : la garde pool minimum ne
+  rejetait que si `masse_centimes is not None`. Sans citations
+  (réunions secondaires, nuit), la masse vaut None et la prise
+  passait. Cas réels : R9C1 (aucun relevé avec masse) et R2C4
+  Hong Kong Vase (masse inconnue à la détection, pool resté à
+  642 € max sur la journée, très sous les 10 000 € requis).
+- **Détections hors fenêtre T-2** : 3 prises détectées après
+  l'heure de départ (R2C10 +2 min 22, R3C3 +2 min 26 ×2) — le
+  rapport lu est alors la clôture du pool, et la rétention
+  mesurée contre l'argent tardif devient circulaire ; 1 prise à
+  T-3 h 54 (R2C4, pool non formé). Les 8 restantes sont à
+  T-65 s … T-177 s, conformes en pratique.
+- Correctif : rejet explicite si masse inconnue ; rejet si
+  détection après le départ ou plus de 30 min avant (cible T-2,
+  cadence de passage ~15 min). La fenêtre entre dans l'empreinte
+  des paramètres : le comptage S3 repart à zéro au déploiement
+  (sous-époque `s3_comptage_depuis` dans epoque.json), les 13
+  prises restent journalisées mais ne comptent plus. S1/S2/S4
+  inchangées. Perte : 1 jour de S3 (13/500) contre une preuve
+  propre.
+- Vigilance associée : 4 prises sur la même course (R4C3) —
+  corrélées ; le n effectif de S3 est inférieur au n nominal,
+  à garder en tête au jugement des 500.

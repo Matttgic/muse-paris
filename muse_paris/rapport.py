@@ -109,7 +109,8 @@ def retention_s3(detections: list[Detection], archive: list) -> dict:
 
 
 def analyser(detections: list[Detection], archive: list | None = None,
-             phase: str | None = "officiel") -> dict[str, dict]:
+             phase: str | None = "officiel",
+             s3_depuis: str | None = None) -> dict[str, dict]:
     """Bilan par stratégie : volume, CLV, ROI descriptif, verdict.
 
     ``archive`` (relevés) permet le verdict rétention de S3 ; sans
@@ -119,6 +120,11 @@ def analyser(detections: list[Detection], archive: list | None = None,
     """
     if phase is not None:
         detections = [d for d in detections if d.phase == phase]
+    if s3_depuis is not None:
+        # §C27 : sous-époque S3 — les prises S3 antérieures au correctif
+        # des gardes restent journalisées mais ne comptent plus.
+        detections = [d for d in detections
+                      if d.strategie != "S3" or d.detecte_le >= s3_depuis]
     strategies = sorted({d.strategie for d in detections})
     out: dict[str, dict] = {}
     for s in strategies:
@@ -250,7 +256,11 @@ def main(argv: list[str] | None = None) -> int:
         entete += (f" Époque : début officiel {epoque.get('debut_officiel')}, "
                    f"empreinte paramètres {epoque.get('empreinte_parametres')} "
                    f"({conforme}).")
-    texte = rendre_markdown(analyser(journal.lire(), archive, phase=phase),
+    s3_depuis = None
+    if epoque_path.exists():
+        s3_depuis = epoque.get("s3_comptage_depuis")
+    texte = rendre_markdown(analyser(journal.lire(), archive, phase=phase,
+                                     s3_depuis=s3_depuis),
                             genere_le=datetime.now().astimezone().isoformat(timespec="seconds"),
                             entete=entete)
     if args.sortie:

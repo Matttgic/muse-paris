@@ -380,13 +380,18 @@ def detections_pour_appariement(releves_book: list[Releve], ref: dict,
 
 
 MASSE_MIN_CENTIMES = 1_000_000    # pool SG < 10 000 € : trop petit (STRATEGIES.md)
+FENETRE_TURF_MAX_MIN = 30.0       # S3 vise T-2 : au-delà de 30 min avant le
+                                  # départ, le pool n'est pas formé (cadence
+                                  # de passage ~15 min) ; après le départ,
+                                  # le rapport lu est la clôture, pas un T-2
 
 
 def detections_turf(participants: list[dict], evenement_id: str,
                     libelle: str, debut: str | None,
                     discipline_musique: str | None = None,
                     beta: float | None = None, alpha: float | None = None,
-                    masse_centimes: float | None = None) -> list[Detection]:
+                    masse_centimes: float | None = None,
+                    maintenant: datetime | None = None) -> list[Detection]:
     """Détections S3 pour une course : modèle vs rapport probable SG.
 
     Tous les chevaux évalués sont journalisés (prises et rejetées).
@@ -415,8 +420,28 @@ def detections_turf(participants: list[dict], evenement_id: str,
         prise, motif = dec.prise, dec.motif
         if prise and not p.get("musique"):
             prise, motif = False, "musique absente (modèle sans forme)"
+        if prise and masse_centimes is None:
+            # §C27 : sans citations, la masse est inconnue ; l'ancienne
+            # garde (masse is not None) laissait passer ces prises.
+            prise, motif = False, "masse de pool inconnue (citations absentes)"
         if prise and masse_centimes is not None and masse_centimes < MASSE_MIN_CENTIMES:
             prise, motif = False, f"pool trop petit ({masse_centimes / 100:.0f} €)"
+        if prise and debut:
+            # §C27 : S3 est pré-enregistrée à T-2. Une détection après
+            # l'heure de départ lit le rapport de clôture (l'avantage
+            # mesuré contre l'argent tardif devient circulaire) ; une
+            # détection des heures avant lit un pool non formé.
+            try:
+                depart = datetime.fromisoformat(debut.replace("Z", "+00:00"))
+                ref = maintenant or datetime.now(timezone.utc)
+                ecart_min = (depart - ref).total_seconds() / 60.0
+                if ecart_min <= 0:
+                    prise, motif = False, "détection après l'heure de départ"
+                elif ecart_min > FENETRE_TURF_MAX_MIN:
+                    prise, motif = False, (f"trop tôt avant le départ "
+                                           f"({ecart_min:.0f} min, cible T-2)")
+            except ValueError:
+                pass
         out.append(Detection(
             strategie="S3", evenement=f"pmu:{evenement_id}",
             marche="turf:simple_gagnant", selection=f"cheval:{p.get('num')}",
