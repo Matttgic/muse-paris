@@ -34,6 +34,7 @@ def main() -> None:
     mises = 0.0
     regles = 0
     serie_clv: list = []
+    dernieres_prises: list = []
     for ligne in (DATA / "journal.jsonl").open(encoding="utf-8"):
         d = json.loads(ligne)
         if d.get("phase") != "officiel":
@@ -44,6 +45,13 @@ def main() -> None:
             continue
         prises[s] += 1
         jours[s].add(d["detecte_le"][:10])
+        ev = (d["p_reference"] * d["cote_prise"] - 1) if d.get("p_reference") and d.get("cote_prise") else None
+        dernieres_prises.append({
+            "le": d["detecte_le"], "s": s, "evenement": d.get("evenement"),
+            "marche": d.get("marche"), "selection": d.get("selection"),
+            "cote": d.get("cote_prise"), "ev": round(ev, 4) if ev is not None else None,
+            "mise": d.get("mise_paper"), "resultat": d.get("resultat"),
+        })
         if d.get("p_cloture_reference") and d.get("cote_prise"):
             clv = d["p_cloture_reference"] * d["cote_prise"] - 1
             clvs[s].append(clv)
@@ -111,6 +119,7 @@ def main() -> None:
         "paris_regles": regles,
         "strategies": strategies,
         "serie_clv": serie_clv[-200:],
+        "dernieres_prises": dernieres_prises[-10:][::-1],
         "sante": sante,
         "dernier_passage": dernier_passage,
     }

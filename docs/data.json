@@ -1,5 +1,5 @@
 {
- "genere_le": "2026-12-13T02:39:40+00:00",
+ "genere_le": "2026-12-13T02:41:11+00:00",
  "epoque": {
   "debut": "2026-12-12T21:19:45+00:00",
   "empreinte": "3fe39696cd6b"
@@ -54,6 +54,118 @@
   }
  },
  "serie_clv": [],
+ "dernieres_prises": [
+  {
+   "le": "2026-12-13T02:16:36+00:00",
+   "s": "S3",
+   "evenement": "pmu:13122026-R2C4",
+   "marche": "turf:simple_gagnant",
+   "selection": "cheval:2",
+   "cote": 11.0,
+   "ev": 0.4165,
+   "mise": 10.0,
+   "resultat": null
+  },
+  {
+   "le": "2026-12-13T00:43:25+00:00",
+   "s": "S1",
+   "evenement": "unibet:3403709",
+   "marche": "1x2:Full Time",
+   "selection": "2",
+   "cote": 2.55,
+   "ev": 0.1452,
+   "mise": 11.71,
+   "resultat": null
+  },
+  {
+   "le": "2026-12-13T00:43:25+00:00",
+   "s": "S1",
+   "evenement": "unibet:3403709",
+   "marche": "1x2:Full Time",
+   "selection": "1",
+   "cote": 4.2,
+   "ev": 0.0373,
+   "mise": 1.46,
+   "resultat": null
+  },
+  {
+   "le": "2026-12-13T00:43:25+00:00",
+   "s": "S1",
+   "evenement": "unibet:3403705",
+   "marche": "1x2:Full Time",
+   "selection": "2",
+   "cote": 2.4,
+   "ev": 0.0894,
+   "mise": 7.99,
+   "resultat": null
+  },
+  {
+   "le": "2026-12-13T00:43:25+00:00",
+   "s": "S1",
+   "evenement": "unibet:3402793",
+   "marche": "1x2:Full Time",
+   "selection": "2",
+   "cote": 2.9,
+   "ev": 0.0941,
+   "mise": 6.19,
+   "resultat": null
+  },
+  {
+   "le": "2026-12-13T00:43:25+00:00",
+   "s": "S1",
+   "evenement": "unibet:3402793",
+   "marche": "1x2:Full Time",
+   "selection": "1",
+   "cote": 3.5,
+   "ev": 0.1167,
+   "mise": 5.83,
+   "resultat": null
+  },
+  {
+   "le": "2026-12-13T00:31:29+00:00",
+   "s": "S1",
+   "evenement": "unibet:3382486",
+   "marche": "1x2:Full Time",
+   "selection": "2",
+   "cote": 3.25,
+   "ev": 0.0684,
+   "mise": 3.8,
+   "resultat": null
+  },
+  {
+   "le": "2026-12-13T00:31:29+00:00",
+   "s": "S1",
+   "evenement": "unibet:3382486",
+   "marche": "1x2:Full Time",
+   "selection": "1",
+   "cote": 2.9,
+   "ev": 0.0638,
+   "mise": 4.2,
+   "resultat": null
+  },
+  {
+   "le": "2026-12-13T00:31:29+00:00",
+   "s": "S1",
+   "evenement": "unibet:3402799",
+   "marche": "1x2:Full Time",
+   "selection": "1",
+   "cote": 2.65,
+   "ev": 0.0985,
+   "mise": 7.46,
+   "resultat": null
+  },
+  {
+   "le": "2026-12-13T00:19:58+00:00",
+   "s": "S4",
+   "evenement": "unibet:3403708",
+   "marche": "1x2:Full Time",
+   "selection": "1",
+   "cote": 2.05,
+   "ev": 0.1325,
+   "mise": 15.77,
+   "resultat": null
+  }
+ ],
  "sante": {
   "kambi": {
    "echecs": 0,

@@ -3,130 +3,180 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>muse-paris — mesure honnête des paris</title>
+<title>muse-paris</title>
 <meta name="description" content="Quatre stratégies de paris sportifs et turf, mesurées en paper trading contre la clôture du marché. Aucun euro réel sans preuve.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;800&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
 <style>
 :root{
-  --bg:#0a0a0b; --panel:#111113; --line:#232327; --ink:#f2f2ee; --dim:#9a9a94;
-  --accent:#d8ff3e; --red:#ff5c47; --ok:#52d273;
-  --mono:"IBM Plex Mono",ui-monospace,monospace; --sans:"Space Grotesk",system-ui,sans-serif;
+  --bg:#000; --panel:#121212; --panel2:#1a1a1a; --line:#262626; --ink:#f5f5f5; --dim:#a8a8a8;
+  --blue:#0095f6; --ok:#2ecc71; --red:#ff453a;
+  --grad:linear-gradient(45deg,#feda75,#fa7e1e,#d62976,#962fbf,#4f5bd5);
+  --mono:"IBM Plex Mono",ui-monospace,monospace; --sans:"Inter",-apple-system,system-ui,sans-serif;
+  --nav-h:62px; --top-h:54px;
 }
-*{box-sizing:border-box;margin:0}
-html{scroll-behavior:smooth}
-body{background:var(--bg);color:var(--ink);font-family:var(--sans);-webkit-font-smoothing:antialiased}
-.wrap{max-width:760px;margin:0 auto;padding:0 20px 64px}
-header{padding:28px 0 20px;border-bottom:1px solid var(--line)}
-.kicker{font-family:var(--mono);font-size:11px;letter-spacing:.18em;text-transform:uppercase;color:var(--dim);display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
-.kicker b{color:var(--accent);font-weight:500}
-h1{font-size:clamp(44px,11vw,76px);line-height:.95;letter-spacing:-.02em;font-weight:700;margin:18px 0 10px}
-h1 em{font-style:normal;color:var(--accent)}
-.lede{font-size:17px;line-height:1.5;color:var(--dim);max-width:34em}
-.lede strong{color:var(--ink);font-weight:500}
-.live{display:inline-flex;align-items:center;gap:8px;font-family:var(--mono);font-size:12px;color:var(--dim);margin-top:16px}
+*{box-sizing:border-box;margin:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%}
+body{background:var(--bg);color:var(--ink);font-family:var(--sans);overflow:hidden}
+.topbar{position:fixed;inset:0 0 auto 0;height:var(--top-h);display:flex;align-items:center;gap:10px;padding:0 16px;background:rgba(0,0,0,.85);backdrop-filter:blur(14px);border-bottom:1px solid var(--line);z-index:20}
+.logo{font-size:21px;font-weight:800;letter-spacing:-.03em}
+.logo em{font-style:normal;background:var(--grad);-webkit-background-clip:text;background-clip:text;color:transparent}
+.live{margin-left:auto;display:flex;align-items:center;gap:7px;font-size:12px;color:var(--dim);font-family:var(--mono)}
 .dot{width:8px;height:8px;border-radius:50%;background:var(--ok);animation:pulse 2s infinite}
 @keyframes pulse{0%,100%{opacity:1}50%{opacity:.25}}
-.hero{display:grid;grid-template-columns:1fr 1fr;gap:1px;background:var(--line);border:1px solid var(--line);margin:24px 0}
-.cell{background:var(--panel);padding:18px}
-.cell .lab{font-family:var(--mono);font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--dim)}
-.cell .val{font-size:clamp(30px,7vw,44px);font-weight:700;letter-spacing:-.02em;margin-top:6px;font-variant-numeric:tabular-nums}
-.cell .sub{font-family:var(--mono);font-size:12px;color:var(--dim);margin-top:4px}
+main{position:fixed;inset:var(--top-h) 0 var(--nav-h) 0;overflow:hidden}
+.panel{position:absolute;inset:0;overflow-y:auto;padding:14px 14px 24px;opacity:0;pointer-events:none;transform:translateX(14px);transition:opacity .22s ease,transform .22s ease;max-width:640px;margin:0 auto}
+.panel.on{opacity:1;pointer-events:auto;transform:none}
+.tabbar{position:fixed;inset:auto 0 0 0;height:calc(var(--nav-h) + env(safe-area-inset-bottom));padding-bottom:env(safe-area-inset-bottom);display:flex;background:rgba(0,0,0,.9);backdrop-filter:blur(14px);border-top:1px solid var(--line);z-index:20}
+.tab{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;background:none;border:0;color:var(--dim);font-family:var(--sans);font-size:10.5px;font-weight:600;cursor:pointer}
+.tab svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.tab.on{color:var(--ink)}
+.tab.on svg{stroke:url(#gradstroke)}
+.stories{display:flex;gap:16px;padding:6px 2px 14px;overflow-x:auto;scrollbar-width:none}
+.stories::-webkit-scrollbar{display:none}
+.story{display:flex;flex-direction:column;align-items:center;gap:6px;background:none;border:0;cursor:pointer;flex:none}
+.ring{width:62px;height:62px;border-radius:50%;padding:3px;background:var(--grad)}
+.ring i{display:flex;width:100%;height:100%;border-radius:50%;background:var(--panel2);align-items:center;justify-content:center;font-style:normal;font-weight:800;font-size:17px;color:var(--ink);border:2px solid #000}
+.story span{font-size:11px;color:var(--dim);font-weight:500}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.stat{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:16px}
+.stat .lab{font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--dim)}
+.stat .val{font-size:30px;font-weight:800;letter-spacing:-.02em;margin-top:5px;font-variant-numeric:tabular-nums}
+.stat .sub{font-size:12px;color:var(--dim);margin-top:3px}
 .pos{color:var(--ok)} .neg{color:var(--red)}
-section{margin-top:40px}
-.sec-head{display:flex;align-items:baseline;gap:14px;border-bottom:1px solid var(--line);padding-bottom:10px;margin-bottom:16px}
-.sec-head .no{font-family:var(--mono);font-size:12px;color:var(--accent)}
-.sec-head h2{font-size:22px;font-weight:700;letter-spacing:-.01em}
-.sec-head .note{margin-left:auto;font-family:var(--mono);font-size:11px;color:var(--dim);text-align:right}
-.cards{display:grid;gap:1px;background:var(--line);border:1px solid var(--line)}
-.card{background:var(--panel);padding:18px}
-.card-top{display:flex;align-items:baseline;gap:10px}
-.card-top .id{font-family:var(--mono);font-size:13px;color:var(--accent)}
-.card-top h3{font-size:19px;font-weight:700}
-.card-top .verdict{margin-left:auto;font-family:var(--mono);font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--dim);border:1px solid var(--line);padding:4px 8px;border-radius:99px;white-space:nowrap}
-.card p{color:var(--dim);font-size:14px;line-height:1.5;margin:8px 0 14px}
-.bar-row{display:grid;grid-template-columns:1fr auto;gap:6px 12px;align-items:center;margin-top:10px}
-.bar-row .blab{font-family:var(--mono);font-size:11px;color:var(--dim);text-transform:uppercase;letter-spacing:.1em}
-.bar-row .bval{font-family:var(--mono);font-size:12px;font-variant-numeric:tabular-nums}
-.bar{grid-column:1/-1;height:5px;background:#1d1d20;border-radius:99px;overflow:hidden}
-.bar i{display:block;height:100%;background:var(--accent);border-radius:99px;transition:width .8s ease}
-.clv-line{font-family:var(--mono);font-size:13px;margin-top:12px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:16px;margin-top:10px}
+.card h3{font-size:16px;font-weight:700;display:flex;align-items:center;gap:8px}
+.badge{margin-left:auto;font-size:10.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--dim);border:1px solid var(--line);padding:4px 9px;border-radius:99px}
+.card p{font-size:13.5px;line-height:1.5;color:var(--dim);margin-top:7px}
+.bar-row{display:grid;grid-template-columns:1fr auto;gap:5px 10px;align-items:center;margin-top:12px}
+.blab{font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--dim)}
+.bval{font-family:var(--mono);font-size:12px;font-variant-numeric:tabular-nums}
+.bar{grid-column:1/-1;height:6px;background:#242424;border-radius:99px;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--grad);border-radius:99px;transition:width .7s ease}
+.clv-line{font-family:var(--mono);font-size:12.5px;margin-top:12px}
 .clv-line span{color:var(--dim)}
-canvas{width:100%;height:180px;display:block;background:var(--panel);border:1px solid var(--line)}
-.chart-note{font-family:var(--mono);font-size:11px;color:var(--dim);margin-top:8px;line-height:1.6}
-.sources{display:grid;grid-template-columns:1fr 1fr;gap:1px;background:var(--line);border:1px solid var(--line)}
-.src{background:var(--panel);padding:14px 16px;display:flex;align-items:center;gap:10px}
-.src .sdot{width:8px;height:8px;border-radius:50%;flex:none}
-.src .sname{font-weight:500;font-size:15px}
-.src .svol{margin-left:auto;font-family:var(--mono);font-size:12px;color:var(--dim);font-variant-numeric:tabular-nums}
-.rules{display:grid;gap:0;border:1px solid var(--line)}
-.rule{display:flex;gap:16px;padding:16px;background:var(--panel);border-bottom:1px solid var(--line)}
-.rule:last-child{border-bottom:0}
-.rule .rn{font-family:var(--mono);color:var(--accent);font-size:13px;padding-top:2px}
-.rule p{font-size:15px;line-height:1.55;color:var(--dim)}
-.rule p strong{color:var(--ink);font-weight:500}
-footer{margin-top:48px;border-top:1px solid var(--line);padding-top:18px;font-family:var(--mono);font-size:11px;color:var(--dim);line-height:1.8}
-footer a{color:var(--ink);text-decoration-color:var(--accent);text-underline-offset:3px}
-.err{border:1px solid var(--red);color:var(--red);padding:14px;font-family:var(--mono);font-size:13px;display:none}
-@media(min-width:640px){.cards{grid-template-columns:1fr 1fr}.sources{grid-template-columns:repeat(4,1fr)}}
+.feed-item{display:flex;gap:12px;padding:12px 2px;border-bottom:1px solid var(--line);align-items:center}
+.feed-item:last-child{border-bottom:0}
+.avatar{width:40px;height:40px;border-radius:50%;background:var(--grad);padding:2px;flex:none}
+.avatar i{display:flex;width:100%;height:100%;border-radius:50%;background:var(--panel2);align-items:center;justify-content:center;font-style:normal;font-weight:800;font-size:13px;border:1.5px solid #000}
+.feed-item .fi-main{min-width:0;flex:1}
+.feed-item .fi-t{font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.feed-item .fi-s{font-size:12px;color:var(--dim);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.feed-item .fi-r{text-align:right;flex:none}
+.feed-item .fi-cote{font-family:var(--mono);font-size:14px;font-weight:500}
+.feed-item .fi-ev{font-family:var(--mono);font-size:11.5px;color:var(--ok)}
+canvas{width:100%;height:230px;display:block;background:var(--panel);border:1px solid var(--line);border-radius:16px}
+.note{font-size:12.5px;color:var(--dim);line-height:1.6;margin-top:10px}
+.src{display:flex;align-items:center;gap:12px;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px 16px;margin-top:8px}
+.src .sdot{width:9px;height:9px;border-radius:50%;flex:none}
+.src .sname{font-weight:600;font-size:15px}
+.src .ssub{font-size:12px;color:var(--dim)}
+.src .svol{margin-left:auto;font-family:var(--mono);font-size:13px;color:var(--dim);font-variant-numeric:tabular-nums}
+.rule{display:flex;gap:14px;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px;margin-top:8px}
+.rule .rn{font-family:var(--mono);font-weight:500;font-size:13px;background:var(--grad);-webkit-background-clip:text;background-clip:text;color:transparent;flex:none;padding-top:1px}
+.rule p{font-size:14px;line-height:1.55;color:var(--dim)}
+.rule p strong{color:var(--ink);font-weight:600}
+.sec-t{font-size:19px;font-weight:800;letter-spacing:-.01em;margin:4px 2px 4px}
+.sec-s{font-size:13px;color:var(--dim);margin:0 2px 12px;line-height:1.5}
+.foot{font-family:var(--mono);font-size:11px;color:var(--dim);line-height:1.8;margin-top:16px;padding:0 2px}
+.foot a{color:var(--blue);text-decoration:none}
+.err{display:none;border:1px solid var(--red);color:var(--red);border-radius:12px;padding:14px;font-size:13px;margin-top:10px}
+.empty{text-align:center;color:var(--dim);font-size:13.5px;padding:22px 10px;line-height:1.6}
 </style>
 </head>
 <body>
-<div class="wrap">
-<header>
-  <div class="kicker"><span>Projet <b>muse-paris</b></span><span>Paper trading · sources gratuites</span></div>
-  <h1>Mesurer.<br>Pas <em>deviner.</em></h1>
-  <p class="lede">Quatre stratégies de paris sportifs et turf tournent en continu, en argent fictif. Chacune doit <strong>prouver</strong> qu'elle bat la clôture du marché avant qu'un seul euro réel soit engagé.</p>
-  <div class="live"><span class="dot"></span><span id="live-txt">Collecte en cours…</span></div>
+<svg width="0" height="0" style="position:absolute"><defs><linearGradient id="gradstroke" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#fa7e1e"/><stop offset=".5" stop-color="#d62976"/><stop offset="1" stop-color="#4f5bd5"/></linearGradient></defs></svg>
+
+<header class="topbar">
+  <div class="logo">muse<em>-paris</em></div>
+  <div class="live"><span class="dot"></span><span id="live-txt">en direct</span></div>
 </header>
 
-<div class="err" id="err">Données indisponibles pour le moment.</div>
+<main>
+  <!-- ACCUEIL -->
+  <section class="panel on" id="p-accueil">
+    <div class="stories" id="stories"></div>
+    <div class="err" id="err">Données indisponibles pour le moment.</div>
+    <div class="grid">
+      <div class="stat"><div class="lab">Bankroll paper</div><div class="val" id="bankroll">—</div><div class="sub" id="gains">départ 1 000 €</div></div>
+      <div class="stat"><div class="lab">Paris pris</div><div class="val" id="prises">—</div><div class="sub" id="regles">en attente de résultats</div></div>
+      <div class="stat"><div class="lab">CLV moyenne</div><div class="val" id="clv">—</div><div class="sub" id="clv-sub">vs clôture de référence</div></div>
+      <div class="stat"><div class="lab">Couverture</div><div class="val" id="couv">—</div><div class="sub">books FR ↔ référence sharp</div></div>
+    </div>
+    <div class="card">
+      <h3>Derniers paris paper</h3>
+      <div id="feed"></div>
+    </div>
+    <p class="note">Quatre stratégies mesurées en argent fictif. Aucun euro réel tant qu'une stratégie n'a pas prouvé qu'elle bat la clôture du marché.</p>
+  </section>
 
-<div class="hero">
-  <div class="cell"><div class="lab">Bankroll paper</div><div class="val" id="bankroll">—</div><div class="sub" id="gains">départ 1 000 €</div></div>
-  <div class="cell"><div class="lab">Paris paper pris</div><div class="val" id="prises">—</div><div class="sub" id="regles">en attente de résultats</div></div>
-  <div class="cell"><div class="lab">CLV moyenne</div><div class="val" id="clv">—</div><div class="sub" id="clv-sub">vs clôture de référence</div></div>
-  <div class="cell"><div class="lab">Couverture appariement</div><div class="val" id="couv">—</div><div class="sub">books FR ↔ référence sharp</div></div>
-</div>
+  <!-- STRATÉGIES -->
+  <section class="panel" id="p-strategies">
+    <div class="sec-t">Stratégies</div>
+    <p class="sec-s">Critères de validation pré-enregistrés avant toute mesure. Paramètres figés : changer un seuil relance le compteur.</p>
+    <div id="cards"></div>
+  </section>
 
-<section>
-  <div class="sec-head"><span class="no">01</span><h2>Les stratégies</h2><span class="note">critères pré-enregistrés<br>avant toute mesure</span></div>
-  <div class="cards" id="cards"></div>
-</section>
+  <!-- PREUVE -->
+  <section class="panel" id="p-preuve">
+    <div class="sec-t">La preuve : la CLV</div>
+    <p class="sec-s">Chaque point est un pari paper et sa CLV contre la clôture de la référence sharp. La courbe : la moyenne cumulée. Battre la clôture en moyenne est le seul signal qui prédit un edge réel.</p>
+    <canvas id="chart" width="720" height="460"></canvas>
+    <div class="grid" style="margin-top:10px">
+      <div class="stat"><div class="lab">Paris mesurés</div><div class="val" id="clv-n">—</div><div class="sub">avec clôture de référence</div></div>
+      <div class="stat"><div class="lab">CLV cumulée</div><div class="val" id="clv-cum">—</div><div class="sub">moyenne des paris mesurés</div></div>
+    </div>
+    <p class="note">Le ROI paper est affiché à titre descriptif : il faut des milliers de paris pour le prouver, quelques centaines suffisent pour la CLV. C'est pour ça qu'on juge sur la CLV.</p>
+  </section>
 
-<section>
-  <div class="sec-head"><span class="no">02</span><h2>La preuve : la CLV</h2><span class="note">closing line value</span></div>
-  <canvas id="chart" width="720" height="360"></canvas>
-  <p class="chart-note">Chaque point : un pari paper, sa CLV contre la clôture de la référence sharp. Battre la clôture en moyenne est le seul signal qui prédit un edge réel — le ROI, lui, est trop bruité pour valider quoi que ce soit. La courbe : CLV cumulée moyenne.</p>
-</section>
+  <!-- SOURCES -->
+  <section class="panel" id="p-sources">
+    <div class="sec-t">Sources de cotes</div>
+    <p class="sec-s">100 % gratuites, sans clé payante. Collecte toutes les ~15 minutes, surveillance continue.</p>
+    <div id="sources"></div>
+    <p class="note" id="passage-note"></p>
+  </section>
 
-<section>
-  <div class="sec-head"><span class="no">03</span><h2>Sources de cotes</h2><span class="note">100 % gratuites, sans clé</span></div>
-  <div class="sources" id="sources"></div>
-  <p class="chart-note" id="passage-note"></p>
-</section>
-
-<section>
-  <div class="sec-head"><span class="no">04</span><h2>Les règles du jeu</h2></div>
-  <div class="rules">
+  <!-- RÈGLES -->
+  <section class="panel" id="p-regles">
+    <div class="sec-t">Les règles du jeu</div>
+    <p class="sec-s">Ce qui distingue une mesure d'une illusion.</p>
     <div class="rule"><span class="rn">R1</span><p><strong>Paper d'abord.</strong> Aucun capital réel tant qu'une stratégie n'a pas atteint son critère de validation pré-enregistré.</p></div>
     <div class="rule"><span class="rn">R2</span><p><strong>Paramètres figés.</strong> Les seuils sont gelés par empreinte cryptographique. Changer un seuil relance le compteur à zéro.</p></div>
     <div class="rule"><span class="rn">R3</span><p><strong>Tout est journalisé.</strong> Détections prises <em>et</em> rejetées, avec le motif. Pas de sélection après coup.</p></div>
-    <div class="rule"><span class="rn">R4</span><p><strong>Auto-critique permanente.</strong> Chaque défaut trouvé est documenté et corrigé, jamais caché. Le journal des critiques fait partie du projet.</p></div>
+    <div class="rule"><span class="rn">R4</span><p><strong>Auto-critique permanente.</strong> Chaque défaut trouvé est documenté et corrigé, jamais caché.</p></div>
     <div class="rule"><span class="rn">R5</span><p><strong>Abandon assumé.</strong> Une stratégie qui échoue à son critère est arrêtée, pas ajustée jusqu'à ce qu'elle « marche ».</p></div>
-  </div>
-</section>
+    <div class="foot" id="foot"></div>
+  </section>
+</main>
 
-<footer>
-  <div id="foot-epoque">Époque officielle : —</div>
-  <div>Code et méthode : <a href="https://github.com/Matttgic/muse-paris">github.com/Matttgic/muse-paris</a></div>
-  <div>Page générée depuis le journal de mesure. Les chiffres sont ceux du paper trading, pas une promesse de gain.</div>
-</footer>
-</div>
+<nav class="tabbar" id="tabbar">
+  <button class="tab on" data-p="p-accueil"><svg viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/></svg>Accueil</button>
+  <button class="tab" data-p="p-strategies"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/></svg>Stratégies</button>
+  <button class="tab" data-p="p-preuve"><svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-8M22 20H2"/></svg>Preuve</button>
+  <button class="tab" data-p="p-sources"><svg viewBox="0 0 24 24"><path d="M5 12a7 7 0 0 1 14 0M8.5 15.5a3.5 3.5 0 0 1 7 0"/><circle cx="12" cy="19" r="1.2" fill="currentColor"/></svg>Sources</button>
+  <button class="tab" data-p="p-regles"><svg viewBox="0 0 24 24"><path d="M12 3 4 6v6c0 4.5 3.4 7.7 8 9 4.6-1.3 8-4.5 8-9V6z"/><path d="m9 12 2 2 4-4"/></svg>Règles</button>
+</nav>
 
 <script>
 const fmt=(n,d=0)=>n==null?"—":n.toLocaleString("fr-FR",{minimumFractionDigits:d,maximumFractionDigits:d});
 const pct=(x,d=1)=>x==null?"—":(x>=0?"+":"")+(x*100).toLocaleString("fr-FR",{minimumFractionDigits:d,maximumFractionDigits:d})+" %";
+const tabs=[...document.querySelectorAll(".tab")];
+function go(id){
+  tabs.forEach(t=>t.classList.toggle("on",t.dataset.p===id));
+  document.querySelectorAll(".panel").forEach(p=>p.classList.toggle("on",p.id===id));
+  const p=document.getElementById(id); if(p) p.scrollTop=0;
+}
+tabs.forEach(t=>t.addEventListener("click",()=>go(t.dataset.p)));
+let tx=null;
+document.addEventListener("touchstart",e=>tx=e.touches[0].clientX,{passive:true});
+document.addEventListener("touchend",e=>{
+  if(tx==null)return; const dx=e.changedTouches[0].clientX-tx; tx=null;
+  if(Math.abs(dx)<60)return;
+  const i=tabs.findIndex(t=>t.classList.contains("on"));
+  const j=dx<0?Math.min(tabs.length-1,i+1):Math.max(0,i-1);
+  go(tabs[j].dataset.p);
+},{passive:true});
 async function main(){
   let d;
   try{ d=await (await fetch("data.json",{cache:"no-store"})).json(); }
@@ -142,57 +192,77 @@ async function main(){
   const clvs=d.serie_clv;
   if(clvs.length){
     const moy=clvs.reduce((a,c)=>a+c.clv,0)/clvs.length;
-    const el=document.getElementById("clv");
-    el.textContent=pct(moy,2); el.className="val "+(moy>0?"pos":moy<0?"neg":"");
+    const el=document.getElementById("clv"); el.textContent=pct(moy,2); el.className="val "+(moy>0?"pos":moy<0?"neg":"");
     document.getElementById("clv-sub").textContent="sur "+clvs.length+" paris mesurés";
-  } else document.getElementById("clv-sub").textContent="premières mesures après les matchs";
+    document.getElementById("clv-n").textContent=fmt(clvs.length);
+    const cc=document.getElementById("clv-cum"); cc.textContent=pct(moy,2); cc.className="val "+(moy>0?"pos":moy<0?"neg":"");
+  } else {
+    document.getElementById("clv-sub").textContent="premières mesures après les matchs";
+    document.getElementById("clv-n").textContent="0";
+    document.getElementById("clv-cum").textContent="—";
+  }
   const couv=d.dernier_passage&&d.dernier_passage.couverture;
   document.getElementById("couv").textContent=couv==null?"—":fmt(couv*100)+" %";
   const gen=new Date(d.genere_le);
-  document.getElementById("live-txt").textContent="Données du "+gen.toLocaleString("fr-FR",{day:"numeric",month:"long",hour:"2-digit",minute:"2-digit"});
+  document.getElementById("live-txt").textContent=gen.toLocaleString("fr-FR",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"});
+  document.getElementById("stories").innerHTML=Object.entries(S).map(([id,s])=>
+    `<button class="story" onclick="go('p-strategies')"><span class="ring"><i>${id}</i></span><span>${s.prises} paris</span></button>`).join("")
+    +`<button class="story" onclick="go('p-preuve')"><span class="ring"><i>CLV</i></span><span>${clvs.length?pct(clvs.reduce((a,c)=>a+c.clv,0)/clvs.length,1):"en attente"}</span></button>`;
+  const feed=document.getElementById("feed");
+  if(d.dernieres_prises&&d.dernieres_prises.length){
+    feed.innerHTML=d.dernieres_prises.map(p=>{
+      const book=(p.evenement||"").split(":")[0];
+      const quand=new Date(p.le).toLocaleString("fr-FR",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"});
+      const res=p.resultat==="gagne"?'<span class="pos">gagné</span>':p.resultat==="perdu"?'<span class="neg">perdu</span>':p.resultat==="rembourse"?"remboursé":"en cours";
+      return `<div class="feed-item"><span class="avatar"><i>${p.s}</i></span>
+        <div class="fi-main"><div class="fi-t">${p.marche||""} · sél. ${p.selection||""}</div>
+        <div class="fi-s">${book} · ${quand} · mise ${fmt(p.mise,2)} € · ${res}</div></div>
+        <div class="fi-r"><div class="fi-cote">${fmt(p.cote,2)}</div><div class="fi-ev">EV ${pct(p.ev,1)}</div></div></div>`;}).join("");
+  } else feed.innerHTML='<div class="empty">Les premiers paris paper apparaîtront ici.</div>';
   document.getElementById("cards").innerHTML=Object.entries(S).map(([id,s])=>{
     const p1=Math.min(100,s.prises/s.cible_prises*100), p2=Math.min(100,s.jours_actifs/s.cible_jours*100);
     const clv=s.clv_n?`<div class="clv-line">CLV <b class="${s.clv_moy>0?"pos":s.clv_moy<0?"neg":""}">${pct(s.clv_moy,2)}</b> <span>(${s.clv_n} mesurés)</span></div>`:`<div class="clv-line"><span>CLV : en attente des clôtures</span></div>`;
     return `<article class="card">
-      <div class="card-top"><span class="id">${id}</span><h3>${s.nom}</h3><span class="verdict">En cours</span></div>
+      <h3>${id} — ${s.nom}<span class="badge">En cours</span></h3>
       <p>${s.desc}</p>
       <div class="bar-row"><span class="blab">Paris</span><span class="bval">${s.prises} / ${s.cible_prises}</span><div class="bar"><i style="width:${p1}%"></i></div></div>
       <div class="bar-row"><span class="blab">Jours actifs</span><span class="bval">${s.jours_actifs} / ${s.cible_jours}</span><div class="bar"><i style="width:${p2}%"></i></div></div>
-      ${clv}
-      <div class="clv-line"><span>${fmt(s.detections)} détections journalisées</span></div>
+      ${clv}<div class="clv-line"><span>${fmt(s.detections)} détections journalisées</span></div>
     </article>`;}).join("");
-  const noms={kambi:"PMU (Kambi)",winamax:"Winamax",unibet:"Unibet",betclic:"Betclic",pinnacle:"Pinnacle",polymarket:"Polymarket",pmu:"PMU turf"};
-  document.getElementById("sources").innerHTML=Object.entries(noms).map(([k,n])=>{
+  const noms={kambi:["PMU (Kambi)","book FR · multi-ligues"],winamax:["Winamax","book FR"],unibet:["Unibet","book FR"],betclic:["Betclic","book FR"],pinnacle:["Pinnacle","référence sharp"],polymarket:["Polymarket","référence de repli"],pmu:["PMU turf","pools hippiques"]};
+  document.getElementById("sources").innerHTML=Object.entries(noms).map(([k,[n,sub]])=>{
     const e=d.sante[k]; const ok=e&&e.echecs===0;
-    return `<div class="src"><span class="sdot" style="background:${ok?"var(--ok)":"var(--red)"}"></span><span class="sname">${n}</span><span class="svol">${e&&e.volume!=null?fmt(e.volume):"—"}</span></div>`;}).join("");
+    return `<div class="src"><span class="sdot" style="background:${ok?"var(--ok)":"var(--red)"}"></span><div><div class="sname">${n}</div><div class="ssub">${sub}</div></div><span class="svol">${e&&e.volume!=null?fmt(e.volume):"—"}</span></div>`;}).join("");
   if(d.dernier_passage){
     const p=d.dernier_passage;
-    document.getElementById("passage-note").textContent="Dernier passage : "+new Date(p.debut).toLocaleString("fr-FR",{hour:"2-digit",minute:"2-digit"})+" · "+fmt(p.duree_s/60,1)+" min"+(p.erreurs.length?" · erreurs : "+p.erreurs.join(", "):" · aucune erreur")+". Relevés par source au dernier passage.";
+    document.getElementById("passage-note").textContent="Dernier passage : "+new Date(p.debut).toLocaleString("fr-FR",{hour:"2-digit",minute:"2-digit"})+" · "+fmt(p.duree_s/60,1)+" min"+(p.erreurs.length?" · erreurs : "+p.erreurs.join(", "):" · aucune erreur")+". Chiffres : relevés par source au dernier passage.";
   }
-  document.getElementById("foot-epoque").textContent="Époque officielle : "+new Date(d.epoque.debut).toLocaleString("fr-FR",{day:"numeric",month:"long",year:"numeric"})+" · empreinte paramètres "+d.epoque.empreinte;
+  document.getElementById("foot").innerHTML="Époque officielle : "+new Date(d.epoque.debut).toLocaleString("fr-FR",{day:"numeric",month:"long",year:"numeric"})+"<br>Empreinte paramètres : "+d.epoque.empreinte+"<br>Code et méthode : <a href=\"https://github.com/Matttgic/muse-paris\">github.com/Matttgic/muse-paris</a><br>Chiffres du paper trading — pas une promesse de gain.";
   drawChart(clvs);
 }
 function drawChart(clvs){
   const c=document.getElementById("chart"),x=c.getContext("2d");
-  const W=c.width,H=c.height,pad=36;
+  const W=c.width,H=c.height,pad=44;
   x.clearRect(0,0,W,H);
-  x.strokeStyle="#232327";x.lineWidth=1;
-  x.beginPath();x.moveTo(pad,H/2);x.lineTo(W-12,H/2);x.stroke();
-  x.fillStyle="#9a9a94";x.font="20px IBM Plex Mono";
-  if(!clvs.length){x.fillText("Premières CLV après les matchs du jour…",pad,H/2-14);return;}
+  x.strokeStyle="#262626";x.lineWidth=1;
+  x.beginPath();x.moveTo(pad,H/2);x.lineTo(W-14,H/2);x.stroke();
+  x.fillStyle="#a8a8a8";x.font="21px IBM Plex Mono";
+  if(!clvs.length){x.fillText("Premières CLV après les matchs du jour…",pad,H/2-16);return;}
   let cum=0;const pts=clvs.map((p,i)=>{cum+=p.clv;return cum/(i+1);});
   const max=Math.max(...pts.map(Math.abs),0.02)*1.3;
-  const X=i=>pad+(W-pad-16)*(pts.length===1?0.5:i/(pts.length-1));
+  const X=i=>pad+(W-pad-18)*(pts.length===1?0.5:i/(pts.length-1));
   const Y=v=>H/2-(v/max)*(H/2-pad);
-  x.fillText("+"+(max*100).toFixed(0)+" %",6,pad-8);
-  x.fillText("−"+(max*100).toFixed(0)+" %",6,H-pad+22);
-  x.strokeStyle="#d8ff3e";x.lineWidth=3;x.beginPath();
+  x.fillText("+"+(max*100).toFixed(0)+" %",6,pad-10);
+  x.fillText("−"+(max*100).toFixed(0)+" %",6,H-pad+26);
+  const grad=x.createLinearGradient(0,H,0,0);
+  grad.addColorStop(0,"#fa7e1e");grad.addColorStop(.5,"#d62976");grad.addColorStop(1,"#4f5bd5");
+  x.strokeStyle=grad;x.lineWidth=4;x.beginPath();
   pts.forEach((v,i)=>i?x.lineTo(X(i),Y(v)):x.moveTo(X(i),Y(v)));x.stroke();
-  x.fillStyle="#f2f2ee";
-  clvs.forEach((p,i)=>{x.beginPath();x.arc(X(i),Y(p.clv),3.5,0,7);x.fill();});
+  x.fillStyle="#f5f5f5";
+  clvs.forEach((p,i)=>{x.beginPath();x.arc(X(i),Y(p.clv),4,0,7);x.fill();});
   const last=pts[pts.length-1];
-  x.fillStyle=last>=0?"#52d273":"#ff5c47";x.font="bold 24px IBM Plex Mono";
-  x.fillText(pct(last,2),W-150,Y(last)-12);
+  x.fillStyle=last>=0?"#2ecc71":"#ff453a";x.font="bold 26px IBM Plex Mono";
+  x.fillText(pct(last,2),W-160,Y(last)-14);
 }
 main();
 </script>
