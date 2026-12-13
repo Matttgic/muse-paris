@@ -606,3 +606,8 @@ modes de défaillance observés en jour 1 et correctifs :
   session socket.io en réel ; urllib conservé pour les tests. Leçon
   §C24/§C25 confirmée une troisième fois : dans cet environnement,
   curl est le transport fiable, urllib le repli — pas l'inverse.
+- **Winamax curl trop lent** : le transport curl a réparé la
+  connexion mais chaque poll Engine.IO rouvre une connexion ; sans
+  borne, la collecte dépassait le budget source (600 s). Bornes
+  ajoutées : 20 s par tournoi, 240 s par collecte, rendu partiel
+  plutôt qu'échec total. Vérifié en réel : 1 152 relevés en 237 s.

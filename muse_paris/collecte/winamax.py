@@ -62,7 +62,8 @@ CHEMIN = "/uof-sports-server/socket.io/"
 DELAI_MIN_S = 20.0          # entre deux sessions vers le même hôte
 DELAI_POLL_S = 1.0          # entre deux polls d'une même session
 TIMEOUT_S = 25
-DUREE_MAX_SESSION_S = 45.0  # borne dure d'une collecte (réponse ou pas)
+DUREE_MAX_SESSION_S = 20.0  # borne d'attente par tournoi (réponse ou pas)
+BUDGET_COLLECTE_S = 240.0   # borne totale d'une collecte multi-tournois
 
 # Tournois vérifiés par découverte du menu public le 2026-12-12
 # (collecter_menu) : les ligues couvertes aussi par la référence
@@ -389,9 +390,16 @@ def collecter(tournoi_ids=None, ouvrir=None) -> list[Releve]:
     session = _Session(ouvrir=ouvrir)
     out: list[Releve] = []
     premiere_erreur: CollecteError | None = None
+    debut_collecte = time.monotonic()
     try:
         session.ouvrir()
         for tournoi_id in tournoi_ids:
+            if time.monotonic() - debut_collecte > BUDGET_COLLECTE_S:
+                # Budget atteint : rendre ce qu'on a plutôt que de
+                # pendre le passage (constaté §C26 : 600 s dépassés).
+                premiere_erreur = premiere_erreur or CollecteError(
+                    "Winamax : budget collecte atteint, tournois restants sautés")
+                break
             request_id = f"muse-paris-{int(time.time() * 1000)}-{tournoi_id}"
             try:
                 etat = session.demander(
