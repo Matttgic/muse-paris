@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>muse-paris — mesure honnête des paris</title>
+<meta name="description" content="Quatre stratégies de paris sportifs et turf, mesurées en paper trading contre la clôture du marché. Aucun euro réel sans preuve.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#0a0a0b; --panel:#111113; --line:#232327; --ink:#f2f2ee; --dim:#9a9a94;
+  --accent:#d8ff3e; --red:#ff5c47; --ok:#52d273;
+  --mono:"IBM Plex Mono",ui-monospace,monospace; --sans:"Space Grotesk",system-ui,sans-serif;
+}
+*{box-sizing:border-box;margin:0}
+html{scroll-behavior:smooth}
+body{background:var(--bg);color:var(--ink);font-family:var(--sans);-webkit-font-smoothing:antialiased}
+.wrap{max-width:760px;margin:0 auto;padding:0 20px 64px}
+header{padding:28px 0 20px;border-bottom:1px solid var(--line)}
+.kicker{font-family:var(--mono);font-size:11px;letter-spacing:.18em;text-transform:uppercase;color:var(--dim);display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.kicker b{color:var(--accent);font-weight:500}
+h1{font-size:clamp(44px,11vw,76px);line-height:.95;letter-spacing:-.02em;font-weight:700;margin:18px 0 10px}
+h1 em{font-style:normal;color:var(--accent)}
+.lede{font-size:17px;line-height:1.5;color:var(--dim);max-width:34em}
+.lede strong{color:var(--ink);font-weight:500}
+.live{display:inline-flex;align-items:center;gap:8px;font-family:var(--mono);font-size:12px;color:var(--dim);margin-top:16px}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--ok);animation:pulse 2s infinite}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.25}}
+.hero{display:grid;grid-template-columns:1fr 1fr;gap:1px;background:var(--line);border:1px solid var(--line);margin:24px 0}
+.cell{background:var(--panel);padding:18px}
+.cell .lab{font-family:var(--mono);font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--dim)}
+.cell .val{font-size:clamp(30px,7vw,44px);font-weight:700;letter-spacing:-.02em;margin-top:6px;font-variant-numeric:tabular-nums}
+.cell .sub{font-family:var(--mono);font-size:12px;color:var(--dim);margin-top:4px}
+.pos{color:var(--ok)} .neg{color:var(--red)}
+section{margin-top:40px}
+.sec-head{display:flex;align-items:baseline;gap:14px;border-bottom:1px solid var(--line);padding-bottom:10px;margin-bottom:16px}
+.sec-head .no{font-family:var(--mono);font-size:12px;color:var(--accent)}
+.sec-head h2{font-size:22px;font-weight:700;letter-spacing:-.01em}
+.sec-head .note{margin-left:auto;font-family:var(--mono);font-size:11px;color:var(--dim);text-align:right}
+.cards{display:grid;gap:1px;background:var(--line);border:1px solid var(--line)}
+.card{background:var(--panel);padding:18px}
+.card-top{display:flex;align-items:baseline;gap:10px}
+.card-top .id{font-family:var(--mono);font-size:13px;color:var(--accent)}
+.card-top h3{font-size:19px;font-weight:700}
+.card-top .verdict{margin-left:auto;font-family:var(--mono);font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--dim);border:1px solid var(--line);padding:4px 8px;border-radius:99px;white-space:nowrap}
+.card p{color:var(--dim);font-size:14px;line-height:1.5;margin:8px 0 14px}
+.bar-row{display:grid;grid-template-columns:1fr auto;gap:6px 12px;align-items:center;margin-top:10px}
+.bar-row .blab{font-family:var(--mono);font-size:11px;color:var(--dim);text-transform:uppercase;letter-spacing:.1em}
+.bar-row .bval{font-family:var(--mono);font-size:12px;font-variant-numeric:tabular-nums}
+.bar{grid-column:1/-1;height:5px;background:#1d1d20;border-radius:99px;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--accent);border-radius:99px;transition:width .8s ease}
+.clv-line{font-family:var(--mono);font-size:13px;margin-top:12px}
+.clv-line span{color:var(--dim)}
+canvas{width:100%;height:180px;display:block;background:var(--panel);border:1px solid var(--line)}
+.chart-note{font-family:var(--mono);font-size:11px;color:var(--dim);margin-top:8px;line-height:1.6}
+.sources{display:grid;grid-template-columns:1fr 1fr;gap:1px;background:var(--line);border:1px solid var(--line)}
+.src{background:var(--panel);padding:14px 16px;display:flex;align-items:center;gap:10px}
+.src .sdot{width:8px;height:8px;border-radius:50%;flex:none}
+.src .sname{font-weight:500;font-size:15px}
+.src .svol{margin-left:auto;font-family:var(--mono);font-size:12px;color:var(--dim);font-variant-numeric:tabular-nums}
+.rules{display:grid;gap:0;border:1px solid var(--line)}
+.rule{display:flex;gap:16px;padding:16px;background:var(--panel);border-bottom:1px solid var(--line)}
+.rule:last-child{border-bottom:0}
+.rule .rn{font-family:var(--mono);color:var(--accent);font-size:13px;padding-top:2px}
+.rule p{font-size:15px;line-height:1.55;color:var(--dim)}
+.rule p strong{color:var(--ink);font-weight:500}
+footer{margin-top:48px;border-top:1px solid var(--line);padding-top:18px;font-family:var(--mono);font-size:11px;color:var(--dim);line-height:1.8}
+footer a{color:var(--ink);text-decoration-color:var(--accent);text-underline-offset:3px}
+.err{border:1px solid var(--red);color:var(--red);padding:14px;font-family:var(--mono);font-size:13px;display:none}
+@media(min-width:640px){.cards{grid-template-columns:1fr 1fr}.sources{grid-template-columns:repeat(4,1fr)}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <div class="kicker"><span>Projet <b>muse-paris</b></span><span>Paper trading · sources gratuites</span></div>
+  <h1>Mesurer.<br>Pas <em>deviner.</em></h1>
+  <p class="lede">Quatre stratégies de paris sportifs et turf tournent en continu, en argent fictif. Chacune doit <strong>prouver</strong> qu'elle bat la clôture du marché avant qu'un seul euro réel soit engagé.</p>
+  <div class="live"><span class="dot"></span><span id="live-txt">Collecte en cours…</span></div>
+</header>
+
+<div class="err" id="err">Données indisponibles pour le moment.</div>
+
+<div class="hero">
+  <div class="cell"><div class="lab">Bankroll paper</div><div class="val" id="bankroll">—</div><div class="sub" id="gains">départ 1 000 €</div></div>
+  <div class="cell"><div class="lab">Paris paper pris</div><div class="val" id="prises">—</div><div class="sub" id="regles">en attente de résultats</div></div>
+  <div class="cell"><div class="lab">CLV moyenne</div><div class="val" id="clv">—</div><div class="sub" id="clv-sub">vs clôture de référence</div></div>
+  <div class="cell"><div class="lab">Couverture appariement</div><div class="val" id="couv">—</div><div class="sub">books FR ↔ référence sharp</div></div>
+</div>
+
+<section>
+  <div class="sec-head"><span class="no">01</span><h2>Les stratégies</h2><span class="note">critères pré-enregistrés<br>avant toute mesure</span></div>
+  <div class="cards" id="cards"></div>
+</section>
+
+<section>
+  <div class="sec-head"><span class="no">02</span><h2>La preuve : la CLV</h2><span class="note">closing line value</span></div>
+  <canvas id="chart" width="720" height="360"></canvas>
+  <p class="chart-note">Chaque point : un pari paper, sa CLV contre la clôture de la référence sharp. Battre la clôture en moyenne est le seul signal qui prédit un edge réel — le ROI, lui, est trop bruité pour valider quoi que ce soit. La courbe : CLV cumulée moyenne.</p>
+</section>
+
+<section>
+  <div class="sec-head"><span class="no">03</span><h2>Sources de cotes</h2><span class="note">100 % gratuites, sans clé</span></div>
+  <div class="sources" id="sources"></div>
+  <p class="chart-note" id="passage-note"></p>
+</section>
+
+<section>
+  <div class="sec-head"><span class="no">04</span><h2>Les règles du jeu</h2></div>
+  <div class="rules">
+    <div class="rule"><span class="rn">R1</span><p><strong>Paper d'abord.</strong> Aucun capital réel tant qu'une stratégie n'a pas atteint son critère de validation pré-enregistré.</p></div>
+    <div class="rule"><span class="rn">R2</span><p><strong>Paramètres figés.</strong> Les seuils sont gelés par empreinte cryptographique. Changer un seuil relance le compteur à zéro.</p></div>
+    <div class="rule"><span class="rn">R3</span><p><strong>Tout est journalisé.</strong> Détections prises <em>et</em> rejetées, avec le motif. Pas de sélection après coup.</p></div>
+    <div class="rule"><span class="rn">R4</span><p><strong>Auto-critique permanente.</strong> Chaque défaut trouvé est documenté et corrigé, jamais caché. Le journal des critiques fait partie du projet.</p></div>
+    <div class="rule"><span class="rn">R5</span><p><strong>Abandon assumé.</strong> Une stratégie qui échoue à son critère est arrêtée, pas ajustée jusqu'à ce qu'elle « marche ».</p></div>
+  </div>
+</section>
+
+<footer>
+  <div id="foot-epoque">Époque officielle : —</div>
+  <div>Code et méthode : <a href="https://github.com/Matttgic/muse-paris">github.com/Matttgic/muse-paris</a></div>
+  <div>Page générée depuis le journal de mesure. Les chiffres sont ceux du paper trading, pas une promesse de gain.</div>
+</footer>
+</div>
+
+<script>
+const fmt=(n,d=0)=>n==null?"—":n.toLocaleString("fr-FR",{minimumFractionDigits:d,maximumFractionDigits:d});
+const pct=(x,d=1)=>x==null?"—":(x>=0?"+":"")+(x*100).toLocaleString("fr-FR",{minimumFractionDigits:d,maximumFractionDigits:d})+" %";
+async function main(){
+  let d;
+  try{ d=await (await fetch("data.json",{cache:"no-store"})).json(); }
+  catch(e){ document.getElementById("err").style.display="block"; return; }
+  const S=d.strategies;
+  const prises=Object.values(S).reduce((a,s)=>a+s.prises,0);
+  document.getElementById("bankroll").textContent=fmt(d.bankroll_paper,2)+" €";
+  const g=document.getElementById("gains");
+  g.textContent="gain paper "+(d.gains_paper>=0?"+":"")+fmt(d.gains_paper,2)+" €";
+  g.className="sub "+(d.gains_paper>0?"pos":d.gains_paper<0?"neg":"");
+  document.getElementById("prises").textContent=fmt(prises);
+  document.getElementById("regles").textContent=fmt(d.paris_regles)+" réglés";
+  const clvs=d.serie_clv;
+  if(clvs.length){
+    const moy=clvs.reduce((a,c)=>a+c.clv,0)/clvs.length;
+    const el=document.getElementById("clv");
+    el.textContent=pct(moy,2); el.className="val "+(moy>0?"pos":moy<0?"neg":"");
+    document.getElementById("clv-sub").textContent="sur "+clvs.length+" paris mesurés";
+  } else document.getElementById("clv-sub").textContent="premières mesures après les matchs";
+  const couv=d.dernier_passage&&d.dernier_passage.couverture;
+  document.getElementById("couv").textContent=couv==null?"—":fmt(couv*100)+" %";
+  const gen=new Date(d.genere_le);
+  document.getElementById("live-txt").textContent="Données du "+gen.toLocaleString("fr-FR",{day:"numeric",month:"long",hour:"2-digit",minute:"2-digit"});
+  document.getElementById("cards").innerHTML=Object.entries(S).map(([id,s])=>{
+    const p1=Math.min(100,s.prises/s.cible_prises*100), p2=Math.min(100,s.jours_actifs/s.cible_jours*100);
+    const clv=s.clv_n?`<div class="clv-line">CLV <b class="${s.clv_moy>0?"pos":s.clv_moy<0?"neg":""}">${pct(s.clv_moy,2)}</b> <span>(${s.clv_n} mesurés)</span></div>`:`<div class="clv-line"><span>CLV : en attente des clôtures</span></div>`;
+    return `<article class="card">
+      <div class="card-top"><span class="id">${id}</span><h3>${s.nom}</h3><span class="verdict">En cours</span></div>
+      <p>${s.desc}</p>
+      <div class="bar-row"><span class="blab">Paris</span><span class="bval">${s.prises} / ${s.cible_prises}</span><div class="bar"><i style="width:${p1}%"></i></div></div>
+      <div class="bar-row"><span class="blab">Jours actifs</span><span class="bval">${s.jours_actifs} / ${s.cible_jours}</span><div class="bar"><i style="width:${p2}%"></i></div></div>
+      ${clv}
+      <div class="clv-line"><span>${fmt(s.detections)} détections journalisées</span></div>
+    </article>`;}).join("");
+  const noms={kambi:"PMU (Kambi)",winamax:"Winamax",unibet:"Unibet",betclic:"Betclic",pinnacle:"Pinnacle",polymarket:"Polymarket",pmu:"PMU turf"};
+  document.getElementById("sources").innerHTML=Object.entries(noms).map(([k,n])=>{
+    const e=d.sante[k]; const ok=e&&e.echecs===0;
+    return `<div class="src"><span class="sdot" style="background:${ok?"var(--ok)":"var(--red)"}"></span><span class="sname">${n}</span><span class="svol">${e&&e.volume!=null?fmt(e.volume):"—"}</span></div>`;}).join("");
+  if(d.dernier_passage){
+    const p=d.dernier_passage;
+    document.getElementById("passage-note").textContent="Dernier passage : "+new Date(p.debut).toLocaleString("fr-FR",{hour:"2-digit",minute:"2-digit"})+" · "+fmt(p.duree_s/60,1)+" min"+(p.erreurs.length?" · erreurs : "+p.erreurs.join(", "):" · aucune erreur")+". Relevés par source au dernier passage.";
+  }
+  document.getElementById("foot-epoque").textContent="Époque officielle : "+new Date(d.epoque.debut).toLocaleString("fr-FR",{day:"numeric",month:"long",year:"numeric"})+" · empreinte paramètres "+d.epoque.empreinte;
+  drawChart(clvs);
+}
+function drawChart(clvs){
+  const c=document.getElementById("chart"),x=c.getContext("2d");
+  const W=c.width,H=c.height,pad=36;
+  x.clearRect(0,0,W,H);
+  x.strokeStyle="#232327";x.lineWidth=1;
+  x.beginPath();x.moveTo(pad,H/2);x.lineTo(W-12,H/2);x.stroke();
+  x.fillStyle="#9a9a94";x.font="20px IBM Plex Mono";
+  if(!clvs.length){x.fillText("Premières CLV après les matchs du jour…",pad,H/2-14);return;}
+  let cum=0;const pts=clvs.map((p,i)=>{cum+=p.clv;return cum/(i+1);});
+  const max=Math.max(...pts.map(Math.abs),0.02)*1.3;
+  const X=i=>pad+(W-pad-16)*(pts.length===1?0.5:i/(pts.length-1));
+  const Y=v=>H/2-(v/max)*(H/2-pad);
+  x.fillText("+"+(max*100).toFixed(0)+" %",6,pad-8);
+  x.fillText("−"+(max*100).toFixed(0)+" %",6,H-pad+22);
+  x.strokeStyle="#d8ff3e";x.lineWidth=3;x.beginPath();
+  pts.forEach((v,i)=>i?x.lineTo(X(i),Y(v)):x.moveTo(X(i),Y(v)));x.stroke();
+  x.fillStyle="#f2f2ee";
+  clvs.forEach((p,i)=>{x.beginPath();x.arc(X(i),Y(p.clv),3.5,0,7);x.fill();});
+  const last=pts[pts.length-1];
+  x.fillStyle=last>=0?"#52d273":"#ff5c47";x.font="bold 24px IBM Plex Mono";
+  x.fillText(pct(last,2),W-150,Y(last)-12);
+}
+main();
+</script>
+</body>
+</html>

@@ -1,0 +1,64 @@
+{
+ "genere_le": "2026-12-13T02:35:13+00:00",
+ "epoque": {
+  "debut": "2026-12-12T21:19:45+00:00",
+  "empreinte": "3fe39696cd6b"
+ },
+ "bankroll_paper": 1000.0,
+ "gains_paper": 0.0,
+ "paris_regles": 0,
+ "strategies": {
+  "S1": {
+   "nom": "Value vs Pinnacle",
+   "cible_prises": 150,
+   "cible_jours": 30,
+   "desc": "Cotes FR battant la cote juste Pinnacle (devig Shin) de 3 à 25 %.",
+   "detections": 3679,
+   "prises": 27,
+   "jours_actifs": 2,
+   "clv_n": 0,
+   "clv_moy": null
+  },
+  "S2": {
+   "nom": "Steam moves",
+   "cible_prises": 100,
+   "cible_jours": 30,
+   "desc": "Book FR en retard quand la référence bouge de 4 % ou plus.",
+   "detections": 5022,
+   "prises": 0,
+   "jours_actifs": 0,
+   "clv_n": 0,
+   "clv_moy": null
+  },
+  "S3": {
+   "nom": "Turf PMU",
+   "cible_prises": 500,
+   "cible_jours": 30,
+   "desc": "Modèle maison vs pools PMU, Simple Gagnant à T-2.",
+   "detections": 11,
+   "prises": 1,
+   "jours_actifs": 1,
+   "clv_n": 0,
+   "clv_moy": null
+  },
+  "S4": {
+   "nom": "Biais favori-outsider",
+   "cible_prises": 150,
+   "cible_jours": 30,
+   "desc": "Favoris courts (1,20–2,20) à EV positive, contre le complément.",
+   "detections": 3679,
+   "prises": 14,
+   "jours_actifs": 2,
+   "clv_n": 0,
+   "clv_moy": null
+  }
+ },
+ "serie_clv": [],
+ "sante": {},
+ "dernier_passage": {
+  "debut": "2026-12-13T02:07:31+00:00",
+  "duree_s": 704.0,
+  "couverture": 0.649,
+  "erreurs": []
+ }
+}
