@@ -165,8 +165,17 @@ def analyser(detections: list[Detection], archive: list | None = None,
             verdict = verdict_clv(clvs, jours, crit["n_min"], crit["jours_min"],
                                   crit["ic_bas_min"], n_prises=len(prises))
             detail_s4 = {}
+        # §C29 : corrélation intra-événement. Plusieurs prises sur le
+        # même match (ou la même course pour S3, un seul gagnant)
+        # ne sont pas des preuves indépendantes : rapporter aussi
+        # le nombre d'événements distincts et le plus gros paquet.
+        par_evenement: dict[str, int] = {}
+        for d in prises:
+            par_evenement[d.evenement] = par_evenement.get(d.evenement, 0) + 1
         out[s] = {
             "detections": len(dets), "prises": len(prises),
+            "evenements_distincts": len(par_evenement),
+            "prises_max_par_evenement": max(par_evenement.values(), default=0),
             "rejetees": len(dets) - len(prises), "jours_actifs": jours,
             "clv": bilan_clv(clvs),
             "clv_reference_n": sum(1 for d in prises if d.clv_reference is not None),
@@ -211,6 +220,13 @@ def rendre_markdown(bilans: dict[str, dict], genere_le: str | None = None,
             f"| **{b['verdict']}** |")
     lignes += ["", "* ROI paper descriptif uniquement (trop bruité pour valider).", ""]
     for s, b in sorted(bilans.items()):
+        if b.get("prises") and b.get("evenements_distincts", b["prises"]) < b["prises"]:
+            unite = "courses" if s == "S3" else "événements"
+            lignes.append(f"{s} : {b['prises']} prises sur "
+                          f"{b['evenements_distincts']} {unite} distincts "
+                          f"(max {b['prises_max_par_evenement']} sur un seul) — "
+                          "le n effectif est inférieur au n affiché, "
+                          "voir CRITIQUE.md §C29.")
         if b.get("clv_book_seul_n"):
             lignes.append(f"{s} : {b['clv_book_seul_n']} CLV mesurées contre la clôture "
                           f"du book seul (référence non capturée) sur "

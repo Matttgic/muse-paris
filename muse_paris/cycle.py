@@ -703,10 +703,17 @@ def _collecter_parallele(taches: dict) -> dict:
     if not taches:
         return resultats
     debuts: dict = {}
+    fins: dict = {}
 
     def _chronometre(nom, fn):
         debuts[nom] = time.monotonic()
-        return _avec_garde(nom, fn)
+        try:
+            return _avec_garde(nom, fn)
+        finally:
+            # §C29 : fin propre à chaque source. Calculer les durées
+            # après coup (maintenant - début) donnait à toutes les
+            # sources la durée du bloc parallèle entier.
+            fins[nom] = time.monotonic()
 
     with ThreadPoolExecutor(max_workers=min(8, len(taches))) as ex:
         futurs = {nom: ex.submit(_chronometre, nom, fn)
@@ -719,7 +726,7 @@ def _collecter_parallele(taches: dict) -> dict:
             except Exception as e:  # jamais laisser une source tuer le passage
                 resultats[nom] = CollecteError(f"{nom} {type(e).__name__}: {e}")
     resultats["__durees__"] = {
-        nom: round(time.monotonic() - debuts[nom], 1) for nom in debuts}
+        nom: round(fins[nom] - debuts[nom], 1) for nom in debuts}
     return resultats
 
 def _collecter_books(ouvrir, resume: dict, archive: Path,
@@ -857,6 +864,7 @@ def passage(archive: str | Path = "data/releves.jsonl",
         if detail_pmu.get("sans_course"):
             resume.setdefault("sources_sans_activite", []).append("pmu")
 
+    _t_phase = time.monotonic()
     journal = Journal(journal_chemin)
     existantes = [d for d in journal.lire() if d.phase == phase]
     if journal.lignes_illibles:
@@ -900,6 +908,11 @@ def passage(archive: str | Path = "data/releves.jsonl",
 
     refs_pinn = references_pinnacle(rel_pinn) if rel_pinn else {}
     refs_poly = references_polymarket(rel_poly) if rel_poly else {}
+    # §C29 : chronométrer aussi ce qui suit la collecte — au
+    # 2026-12-13, ~48 % de la durée d'un passage n'était attribué
+    # à aucune phase (journal, détections, archive/S2, clôtures).
+    resume["durees_phases"]["journal"] = round(time.monotonic() - _t_phase, 1)
+    _t_phase = time.monotonic()
     maintenant = datetime.now(timezone.utc)
     resume["evenements_commences_ignores"] = 0
 
@@ -995,6 +1008,9 @@ def passage(archive: str | Path = "data/releves.jsonl",
         journaliser(dets)
         resume["turf_course"] = detail_pmu["evenement_id"]
 
+    resume["durees_phases"]["detections"] = round(time.monotonic() - _t_phase, 1)
+    _t_phase = time.monotonic()
+
     # Archive récente : une seule lecture fenêtrée pour S2, clôtures, résultats.
     archive_recente = lire_releves(archive, fenetre_jours=FENETRE_ARCHIVE_JOURS)
 
@@ -1018,6 +1034,8 @@ def passage(archive: str | Path = "data/releves.jsonl",
                 journaliser(dets)
     except Exception as e:      # S2 ne doit jamais casser le passage
         resume["erreurs"]["steam"] = f"{type(e).__name__}: {e}"
+    resume["durees_phases"]["archive_s2"] = round(time.monotonic() - _t_phase, 1)
+    _t_phase = time.monotonic()
 
     detections = journal.lire()
     phase_dets = [d for d in detections if d.phase == phase]
@@ -1039,6 +1057,8 @@ def passage(archive: str | Path = "data/releves.jsonl",
                 archive_releves=archive_recente, max_appels=8)
         except Exception as e:
             resume["erreurs"]["resultats"] = f"{type(e).__name__}: {e}"
+    resume["durees_phases"]["clotures_resultats"] = round(
+        time.monotonic() - _t_phase, 1)
     resume["termine_le"] = maintenant_iso()
     return resume
 

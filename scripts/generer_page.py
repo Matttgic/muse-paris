@@ -25,7 +25,25 @@ CRITERES = {
 }
 
 
+def _s3_hors_comptage(d: dict, s3_depuis: str | None) -> bool:
+    """§C29 : même filtre de sous-époque S3 que rapport.py (§C27).
+
+    Sans lui, la page comptait les prises S3 antérieures au
+    correctif des gardes (34 affichées contre 17 comptées le
+    2026-12-13) — un compteur public faux.
+    """
+    return (s3_depuis is not None and d.get("strategie") == "S3"
+            and (d.get("detecte_le") or "") < s3_depuis)
+
+
 def main() -> None:
+    s3_depuis = None
+    try:
+        s3_depuis = json.loads(
+            (DATA / "epoque.json").read_text(encoding="utf-8")
+        ).get("s3_comptage_depuis")
+    except (OSError, json.JSONDecodeError):
+        pass
     det: dict = defaultdict(int)
     prises: dict = defaultdict(int)
     jours: dict = defaultdict(set)
@@ -38,6 +56,8 @@ def main() -> None:
     for ligne in (DATA / "journal.jsonl").open(encoding="utf-8"):
         d = json.loads(ligne)
         if d.get("phase") != "officiel":
+            continue
+        if _s3_hors_comptage(d, s3_depuis):
             continue
         s = d["strategie"]
         det[s] += 1

@@ -280,7 +280,16 @@ def boucle(intervalle_min: float = INTERVALLE_DEFAUT_MIN,
     _arret_demande = False
     intervalle_s = intervalle_min * 60.0
     n = 0
-    dernier_compactage = ""
+    # §C28 : la date du dernier compactage survit aux redémarrages
+    # (remplacements de VM fréquents) : sans cela, le compactage —
+    # réécriture complète de l'archive — repartait à presque chaque
+    # passage au lieu d'une fois par jour.
+    chemin_etat_compactage = Path(archive).parent / "compactage.etat"
+    try:
+        dernier_compactage = chemin_etat_compactage.read_text(
+            encoding="utf-8").strip()
+    except OSError:
+        dernier_compactage = ""
     while not _arret_demande:
         debut = time.monotonic()
         ligne: dict = {"debut": maintenant_iso(), "passage": n + 1, "phase": phase}
@@ -304,7 +313,13 @@ def boucle(intervalle_min: float = INTERVALLE_DEFAUT_MIN,
                            "bankroll_paper", "couverture_appariement",
                            "rejets", "doublons_archive", "hors_perimetre",
                            "appariements", "sources_sans_activite",
-                           "journal_lignes_illibles")})
+                           "journal_lignes_illibles",
+                           # §C28 : durées par source/phase et diagnostics
+                           # calculés par le cycle — sans elles, une dérive
+                           # de durée de passage est inattribuable.
+                           "durees_sources", "durees_phases",
+                           "ligues_pinnacle", "profondeur_evenements",
+                           "detections_par_strategie")})
             sante = maj_sante(resume, chemin_sante)
             ligne["echecs_consecutifs"] = {
                 s: sante["sante"].get(s, {}).get("echecs_consecutifs", 0)
@@ -319,18 +334,28 @@ def boucle(intervalle_min: float = INTERVALLE_DEFAUT_MIN,
             # ralentir chaque lecture.
             jour = maintenant_iso()[:10]
             if jour != dernier_compactage:
-                dernier_compactage = jour
                 try:
                     ligne["compactage"] = compacter_archive(archive)
+                    dernier_compactage = jour
+                    try:
+                        chemin_etat_compactage.write_text(
+                            jour, encoding="utf-8")
+                    except OSError:
+                        pass  # l'état mémoire suffit pour ce processus
                 except OSError as e:
                     ligne["compactage_erreur"] = f"{type(e).__name__}: {e}"
         except Exception as e:                  # un passage raté ne tue pas la boucle
             ligne["erreur_passage"] = f"{type(e).__name__}: {e}"
         ligne["duree_s"] = round(time.monotonic() - debut, 1)
-        if ligne["duree_s"] > 2700:   # passage anormalement long
+        if ligne["duree_s"] > intervalle_s:
+            # §C28 : un passage plus long que l'intervalle réduit la
+            # cadence effective (S2 steam, fenêtre T-2 de S3, âge des
+            # clôtures CLV) : le signaler dès le dépassement, pas à
+            # 45 min. Voir durees_sources pour l'attribution.
             ligne["alerte_duree"] = (
-                f"passage de {ligne['duree_s'] / 60:.0f} min "
-                "(budgets sources à vérifier)")
+                f"passage de {ligne['duree_s'] / 60:.0f} min > "
+                f"intervalle {intervalle_s / 60:.0f} min : cadence "
+                "effective réduite (voir durees_sources)")
         journaliser(ligne)
         n += 1
         if max_passages is not None and n >= max_passages:

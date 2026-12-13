@@ -638,3 +638,86 @@ Audit des 13 premières prises S3 (journal officiel, 2026-12-13) :
 - Vigilance associée : 4 prises sur la même course (R4C3) —
   corrélées ; le n effectif de S3 est inférieur au n nominal,
   à garder en tête au jugement des 500.
+## §C28 — Durées de passage inattribuables et compactage non quotidien (2026-12-13)
+
+Constat (journal lanceur du 2026-12-13, passages officiels) : la durée
+des passages dérive de ~745 s (07:27 UTC) à 886 s (13:11 UTC), soit
+près de l'intervalle de 900 s ; la cadence effective se réduit
+d'autant (impact S2 steam, fenêtre T-2 de S3, âge des clôtures CLV).
+Trois causes d'observabilité, prouvées dans le code :
+
+1. Le cycle calcule `durees_sources` et `durees_phases`
+   (`cycle.py`), mais la liste blanche de `ligne.update` dans
+   `lanceur.boucle` ne les recopie pas : elles n'atteignent jamais
+   `lanceur.log`. La dérive est donc inattribuable par source.
+2. `dernier_compactage` est en mémoire : chaque redémarrage du
+   service (remplacements de VM quasi horaires le 2026-12-13) relance
+   le compactage — réécriture complète de l'archive (361 Mo,
+   646 112 lignes, ~7 s de parsing + écriture) — au lieu d'une fois
+   par jour. Vérifié : compactage présent aux passages de 13:11 et
+   13:37 UTC le même jour. L'archive croît d'environ 300 Mo/jour ;
+   à fenêtre de 21 jours, l'état stationnaire avoisinera 6 Go.
+3. `alerte_duree` ne se déclenchait qu'au-delà de 2 700 s (45 min),
+   très au-delà de l'intervalle de 900 s : un passage qui mange la
+   cadence ne laissait aucune trace d'alerte.
+
+Correctif (journalisation et robustesse uniquement — aucun paramètre
+de stratégie, empreinte inchangée) : recopier `durees_sources`,
+`durees_phases`, `ligues_pinnacle`, `profondeur_evenements` et
+`detections_par_strategie` dans la ligne de journal ; persister la
+date du dernier compactage dans `data/compactage.etat` ; alerter dès
+que la durée dépasse l'intervalle. 2 tests ajoutés, suite 127/127.
+
+Vérifications négatives du même audit : l'Euroleague basket à 0/10
+en appariement n'est pas un défaut — Pinnacle (ligue 382) n'a pas
+encore ouvert les matchs des 15-16 décembre (seul le futur
+« vainqueur » est en ligne au 2026-12-13 13:46 UTC) ; l'appariement
+des 10 affiches Kambi contre les noms Pinnacle donne des confiances
+de 0,85 à 1,00, au-dessus du seuil de 0,75. Les alertes PMU
+« chute de volume » (10-12 relevés contre médiane 84) sont
+transitoires entre courses : le passage suivant revient à 80-96
+relevés sans erreur ; le libellé « format probablement changé »
+surestime le diagnostic sur un seul passage.
+
+## §C29 — L'attribution §C28 était illusoire, la page comptait faux, S3 corrélé (2026-12-13 soir)
+
+Audit des 5 premiers passages journalisés par §C28 (14:28–16:03 UTC,
+§C28 étant entré en service par les redémarrages du watchdog après
+remplacements de VM, avant tout push GitHub) :
+
+1. **`durees_sources` ne mesure pas les sources.** `_collecter_parallele`
+   calculait `maintenant - début` pour chaque source *après* la fin du
+   bloc parallèle : les 4 books affichent tous 368,1 s, les 3
+   références 89,1 s — la durée du bloc, copiée. L'attribution par
+   source promise par §C28 n'existait pas.
+2. **~48 % du passage restait sans phase.** Books ~350 s + références
+   ~89 s pour un total de 845–1 096 s : journal, appariement,
+   détections, lecture d'archive/S2 et clôtures n'étaient pas
+   chronométrés. C'est le plus gros morceau, et il croît avec
+   l'archive (417 Mo de relevés, 20–26 k doublons triés par passage).
+3. **La page publique comptait S3 faux.** `generer_page.py`
+   n'appliquait pas le filtre de sous-époque §C27 : 34 prises S3
+   affichées contre 17 comptées le 2026-12-13 à 16:46 UTC. Le
+   rapport hebdomadaire, lui, appliquait le filtre — deux compteurs
+   publics divergents.
+4. **S3 : 17 prises, 4 courses.** Post-reset : 6 prises sur R1C7,
+   6 sur R5C3, 3 sur R1C8, 2 sur R4C7. Un seul gagnant par course :
+   le n effectif est très inférieur à 17, et le critère « 500 paris »
+   doit se lire avec le nombre de courses distinctes à côté.
+
+Correctifs (observabilité et comptage d'affichage uniquement — aucun
+paramètre de stratégie, empreinte inchangée) : fin chronométrée par
+source dans le fil de collecte ; phases `journal`, `detections`,
+`archive_s2`, `clotures_resultats` ajoutées à `durees_phases` ;
+filtre S3 partagé par la page ; le rapport affiche prises et
+événements distincts (courses pour S3) avec le plus gros paquet.
+3 tests ajoutés (`tests/test_c29.py`), suite 129/129 (le test de
+performance d'appariement, seuil 5 s, est sensible à la charge de
+la machine et passe isolé).
+
+Cadence réelle du 2026-12-13 : passages de ~14 min + intervalle de
+15 min = démarrages toutes les ~30 min (médiane), avec 6 écarts
+> 40 min liés aux remplacements de VM. La CLV mesurée est donc une
+CLV « à ~30 min », plus conservatrice que le « ~20 min » annoncé —
+à rappeler dans les verdicts. Le compactage quotidien §C28, lui,
+fonctionne (`compactage.etat` = 2026-12-13, un seul compactage).
