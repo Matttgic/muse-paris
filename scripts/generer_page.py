@@ -71,7 +71,9 @@ def main() -> None:
     sante = {}
     try:
         brut = json.loads((DATA / "sante.json").read_text(encoding="utf-8"))
-        for nom, etat in brut.get("sante", {}).items():
+        for nom, etat in brut.items():
+            if nom.startswith("_") or not isinstance(etat, dict):
+                continue
             sante[nom] = {
                 "echecs": etat.get("echecs_consecutifs", 0),
                 "volume": (etat.get("volumes_recents") or [None])[-1],

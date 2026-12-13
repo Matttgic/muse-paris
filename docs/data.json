@@ -1,5 +1,5 @@
 {
- "genere_le": "2026-12-13T02:35:13+00:00",
+ "genere_le": "2026-12-13T02:39:40+00:00",
  "epoque": {
   "debut": "2026-12-12T21:19:45+00:00",
   "empreinte": "3fe39696cd6b"
@@ -13,7 +13,7 @@
    "cible_prises": 150,
    "cible_jours": 30,
    "desc": "Cotes FR battant la cote juste Pinnacle (devig Shin) de 3 à 25 %.",
-   "detections": 3679,
+   "detections": 4086,
    "prises": 27,
    "jours_actifs": 2,
    "clv_n": 0,
@@ -24,7 +24,7 @@
    "cible_prises": 100,
    "cible_jours": 30,
    "desc": "Book FR en retard quand la référence bouge de 4 % ou plus.",
-   "detections": 5022,
+   "detections": 5242,
    "prises": 0,
    "jours_actifs": 0,
    "clv_n": 0,
@@ -35,7 +35,7 @@
    "cible_prises": 500,
    "cible_jours": 30,
    "desc": "Modèle maison vs pools PMU, Simple Gagnant à T-2.",
-   "detections": 11,
+   "detections": 17,
    "prises": 1,
    "jours_actifs": 1,
    "clv_n": 0,
@@ -46,7 +46,7 @@
    "cible_prises": 150,
    "cible_jours": 30,
    "desc": "Favoris courts (1,20–2,20) à EV positive, contre le complément.",
-   "detections": 3679,
+   "detections": 4086,
    "prises": 14,
    "jours_actifs": 2,
    "clv_n": 0,
@@ -54,11 +54,40 @@
   }
  },
  "serie_clv": [],
- "sante": {},
+ "sante": {
+  "kambi": {
+   "echecs": 0,
+   "volume": 1304
+  },
+  "winamax": {
+   "echecs": 0,
+   "volume": 1137
+  },
+  "betclic": {
+   "echecs": 0,
+   "volume": 129
+  },
+  "unibet": {
+   "echecs": 0,
+   "volume": 1365
+  },
+  "pinnacle": {
+   "echecs": 0,
+   "volume": 11158
+  },
+  "polymarket": {
+   "echecs": 0,
+   "volume": 19032
+  },
+  "pmu": {
+   "echecs": 0,
+   "volume": 57
+  }
+ },
  "dernier_passage": {
-  "debut": "2026-12-13T02:07:31+00:00",
-  "duree_s": 704.0,
-  "couverture": 0.649,
+  "debut": "2026-12-13T02:27:25+00:00",
+  "duree_s": 666.2,
+  "couverture": 0.668,
   "erreurs": []
  }
 }
