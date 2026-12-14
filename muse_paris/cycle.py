@@ -637,6 +637,9 @@ def capturer_clotures_reference(detections: list[Detection], archive: list[Relev
         if not etat:
             continue
         instantane = list(etat.values())
+        # §C34 : âge du relevé de référence le plus récent utilisé.
+        _dernier = max(_instant(r.releve_le) for r in instantane)
+        _age_min = (debut - _dernier).total_seconds() / 60.0
         if d.reference_source == "pinnacle":
             ref = references_pinnacle(instantane).get(d.evenement_reference)
         else:
@@ -659,6 +662,7 @@ def capturer_clotures_reference(detections: list[Detection], archive: list[Relev
         p = _p_reference(ref, famille, faux, inverse)
         if p is None:
             continue
+        d.age_cloture_reference_min = round(_age_min, 1)
         d.p_cloture_reference = round(p, 6)
         d.cloture_reference_lue_le = max(r.releve_le for r in instantane)
         n += 1

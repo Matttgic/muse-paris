@@ -301,19 +301,31 @@ def collecter_resultat_course(jour: date | None, reunion: int, course: int,
     Rend {"arrivee": {num: place}, "definitifs": [Releve...]}.
     Lève CollecteError si l'arrivée n'est pas encore publiée.
     """
+    # §C33 : lectures post-course (arrivée + rapports définitifs) —
+    # aucune sensibilité « cotes live », espacement 10 s au lieu de
+    # 30 s. La cadence de collecte (participants/citations en
+    # fenêtre T-35) reste à DELAI_MIN_S.
     payload = get_json(url_course(jour, reunion, course, "/participants"),
-                       delai_min_s=DELAI_MIN_S, ouvrir=ouvrir)
+                       delai_min_s=10.0, ouvrir=ouvrir)
     arrivee = parser_arrivee(payload) if isinstance(payload, dict) else {}
     if not arrivee:
         raise CollecteError("PMU : arrivée non publiée pour cette course")
+    # §C33 : statut par cheval — un PARTANT sans ordreArrivee a couru
+    # sans finir (perdu), un NON_PARTANT est remboursé. Sans cette
+    # distinction, les détections des chevaux absents de l'arrivée
+    # restaient en attente pour toujours.
+    statuts = {}
+    for part in (payload or {}).get("participants") or []:
+        if part.get("numPmu") is not None:
+            statuts[int(part["numPmu"])] = part.get("statut") or ""
     definitifs: list[Releve] = []
     try:
         payload_r = get_json(url_course(jour, reunion, course, "/rapports-definitifs"),
-                             delai_min_s=DELAI_MIN_S, ouvrir=ouvrir)
+                             delai_min_s=10.0, ouvrir=ouvrir)
         definitifs = parser_rapports_definitifs(payload_r, jour, reunion, course)
     except CollecteError:
         pass        # l'arrivée suffit pour gagne/perdu ; le dividende est un bonus
-    return {"arrivee": arrivee, "definitifs": definitifs}
+    return {"arrivee": arrivee, "definitifs": definitifs, "statuts": statuts}
 
 
 def collecter(jour: date | None = None, reunion: int = 1, course: int = 1,

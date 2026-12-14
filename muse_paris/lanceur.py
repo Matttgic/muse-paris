@@ -82,18 +82,41 @@ def _journaliser(ligne: dict, chemin: Path = LOG) -> None:
         os.fsync(f.fileno())
 
 
+def _pid_est_lanceur(pid: int) -> bool | None:
+    """True si le PID vivant est bien un lanceur muse-paris.
+
+    §C33 : après un remplacement de VM, le PID du verrou orphelin
+    peut être recyclé par un processus quelconque ; os.kill(pid, 0)
+    réussit alors et le démarrage est bloqué à tort (constaté le
+    2026-12-14, PID 1819 recyclé, verrou retiré à la main).
+    Rend None si l'identité est invérifiable (/proc illisible).
+    """
+    try:
+        cmdline = Path(f"/proc/{pid}/cmdline").read_bytes()
+    except OSError:
+        return None
+    return b"muse_paris.lanceur" in cmdline
+
+
 def _prendre_verrou(chemin: Path = VERROU, intervalle_s: float = 900.0) -> bool:
     """Verrou simple par fichier PID. Rend False si un lanceur vit déjà."""
     chemin.parent.mkdir(parents=True, exist_ok=True)
     if chemin.exists():
         try:
             pid = int(chemin.read_text().strip())
+            if pid == os.getpid():
+                return False                    # verrou déjà à nous
             os.kill(pid, 0)                     # lève si le processus est mort
-            age = time.time() - chemin.stat().st_mtime
-            if age < 2 * intervalle_s:
-                return False
-            print(f"verrou orphelin (pid {pid}, {age:.0f} s) : repris",
-                  file=sys.stderr)
+            identite = _pid_est_lanceur(pid)
+            if identite is False:
+                print(f"verrou orphelin (pid {pid} recyclé) : repris",
+                      file=sys.stderr)
+            else:
+                age = time.time() - chemin.stat().st_mtime
+                if age < 2 * intervalle_s:
+                    return False
+                print(f"verrou orphelin (pid {pid}, {age:.0f} s) : repris",
+                      file=sys.stderr)
         except (ValueError, ProcessLookupError, PermissionError, OSError):
             pass                                # verrou illisible/mort : on reprend
     chemin.write_text(str(os.getpid()))

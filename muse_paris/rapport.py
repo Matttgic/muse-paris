@@ -179,6 +179,8 @@ def analyser(detections: list[Detection], archive: list | None = None,
             "rejetees": len(dets) - len(prises), "jours_actifs": jours,
             "clv": bilan_clv(clvs),
             "clv_reference_n": sum(1 for d in prises if d.clv_reference is not None),
+            "clv_reference_perimee_n": sum(
+                1 for d in prises if d.cloture_reference_perimee),
             "clv_book_seul_n": sum(1 for d in prises
                                    if d.clv_reference is None and d.clv is not None),
             "references": sorted({d.reference_source for d in prises}),
@@ -227,6 +229,11 @@ def rendre_markdown(bilans: dict[str, dict], genere_le: str | None = None,
                           f"(max {b['prises_max_par_evenement']} sur un seul) — "
                           "le n effectif est inférieur au n affiché, "
                           "voir CRITIQUE.md §C29.")
+        if b.get("clv_reference_perimee_n"):
+            lignes.append(f"{s} : {b['clv_reference_perimee_n']} clôture(s) de "
+                          "référence périmée(s) (dernier relevé >45 min avant "
+                          "le début, ex. panne de la référence) — exclues du "
+                          "CLV de référence, repli book le cas échéant.")
         if b.get("clv_book_seul_n"):
             lignes.append(f"{s} : {b['clv_book_seul_n']} CLV mesurées contre la clôture "
                           f"du book seul (référence non capturée) sur "

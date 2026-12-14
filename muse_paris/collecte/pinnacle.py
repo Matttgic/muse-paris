@@ -184,10 +184,21 @@ LIGUES_PAR_CHEMIN_KAMBI = {
 MAX_LIGUES_PASSAGE = 48       # borne le temps de passage (2 appels/ligue)
 
 
+def _verifier_erreur(data, contexte: str) -> None:
+    """§C33 : l'API guest rend ses erreurs en JSON (503 MAINTENANCE
+    le 2026-12-14) ; le statut doit apparaître dans le journal,
+    pas un générique « réponse inattendue »."""
+    if isinstance(data, dict) and data.get("status"):
+        raise CollecteError(
+            f"Pinnacle HTTP {data['status']} {data.get('title', '')} : "
+            f"{data.get('detail', '')} ({contexte})")
+
+
 def decouvrir_ligues(sport_id: int, ouvrir=None) -> list[dict]:
     """Ligues d'un sport avec matchups (GET /sports/{id}/leagues)."""
     data = get_json(f"{GUEST}/sports/{sport_id}/leagues",
                     delai_min_s=DELAI_ENTRE_APPELS_S, ouvrir=ouvrir)
+    _verifier_erreur(data, "ligues")
     if not isinstance(data, list):
         raise CollecteError("réponse Pinnacle inattendue (ligues)")
     return [l for l in data if (l.get("matchupCount") or 0) > 0]
@@ -403,6 +414,8 @@ def collecter(ligue_id: int | str = 2036, ouvrir=None,
                         delai_min_s=DELAI_ENTRE_APPELS_S, ouvrir=ouvrir)
     markets = get_json(url_markets_ligue(ligue_id),
                        delai_min_s=DELAI_ENTRE_APPELS_S, ouvrir=ouvrir)
+    _verifier_erreur(matchups, "matchups")
+    _verifier_erreur(markets, "markets")
     if not isinstance(matchups, list) or not isinstance(markets, list):
         raise CollecteError("réponse Pinnacle inattendue (listes JSON attendues)")
     releves = parser_ligue(matchups, markets, periodes=periodes)
@@ -420,6 +433,8 @@ def collecter_evenement(matchup_id: int | str, ouvrir=None,
                        delai_min_s=DELAI_ENTRE_APPELS_S, ouvrir=ouvrir)
     markets = get_json(url_markets_matchup(matchup_id),
                        delai_min_s=DELAI_ENTRE_APPELS_S, ouvrir=ouvrir)
+    _verifier_erreur(markup, "matchup")
+    _verifier_erreur(markets, "markets")
     if not isinstance(matchup, dict) or not isinstance(markets, list):
         raise CollecteError("réponse Pinnacle inattendue (détail événement)")
     return parser_evenement(matchup, markets, periodes=periodes)

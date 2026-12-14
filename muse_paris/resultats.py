@@ -48,6 +48,7 @@ class ResultatEvenement:
     score_ext: float | None = None
     vainqueur: str | None = None      # nom d'équipe ou "1"/"X"/"2"
     arrivee: dict[int, int] | None = None   # turf : {num: place}
+    statuts: dict[int, str] | None = None   # turf : {num: PARTANT/NON_PARTANT}
     source: str = ""
     final: bool = False
 
@@ -97,16 +98,30 @@ def resultat_depuis_vainqueur(det: Detection, res: ResultatEvenement) -> str | N
 
 
 def resultat_turf(det: Detection, res: ResultatEvenement) -> str | None:
-    """Simple Gagnant : place 1 = gagné. (Placé : non journalisé en S3 v0.4.)"""
+    """Simple Gagnant : place 1 = gagné. (Placé : non journalisé en S3 v0.4.)
+
+    §C33 : arrivée publiée mais cheval absent — PARTANT sans place
+    officielle = a couru sans finir, donc perdu ; NON_PARTANT =
+    remboursé. Avant, l'absence rendait None et l'événement était
+    retenté à chaque passage pour toujours (8 appels PMU/passage,
+    ~520 s de phase résultats).
+    """
     if not res.arrivee:
         return None
     m = re.match(r"cheval:(\d+)$", det.selection or "")
     if not m:
         return None
-    place = res.arrivee.get(int(m.group(1)))
-    if place is None:
-        return None
-    return "gagne" if place == 1 else "perdu"
+    num = int(m.group(1))
+    place = res.arrivee.get(num)
+    if place is not None:
+        return "gagne" if place == 1 else "perdu"
+    if res.statuts is not None:
+        statut = (res.statuts.get(num) or "").upper()
+        if "NON_PARTANT" in statut or "NON PARTANT" in statut:
+            return "rembourse"
+        if statut:
+            return "perdu"
+    return None
 
 
 def rattacher(det: Detection, res: ResultatEvenement) -> str | None:
@@ -249,6 +264,61 @@ def _equipes_depuis_archive(archive: list[Releve]) -> dict[str, tuple[str, str]]
     return out
 
 
+def _instant(brut):
+    if not brut:
+        return None
+    try:
+        return datetime.fromisoformat(str(brut).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+
+
+def _chemin_etat(journal_chemin) -> Path:
+    return Path(journal_chemin).with_name("resultats_etat.json")
+
+
+def _lire_etat_resultats(journal_chemin) -> dict:
+    try:
+        return json.loads(_chemin_etat(journal_chemin).read_text(
+            encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+
+
+def _ecrire_etat_resultats(journal_chemin, etat: dict) -> None:
+    chemin = _chemin_etat(journal_chemin)
+    tmp = chemin.with_suffix(".tmp")
+    tmp.write_text(json.dumps(etat, ensure_ascii=False), encoding="utf-8")
+    tmp.replace(chemin)
+
+
+def _en_backoff(etat: dict, ev_cle: str, maintenant: datetime) -> bool:
+    """§C33 : événement tenté sans succès récemment -> on attend.
+
+    Fenêtre : 30 min après 2 échecs, doublée à chaque échec
+    supplémentaire, plafond 6 h. Un succès efface l'entrée.
+    """
+    e = etat.get(ev_cle)
+    if not e or e.get("echecs", 0) < 2:
+        return False
+    dernier = _instant(e.get("dernier_essai"))
+    if dernier is None:
+        return False
+    fenetre = min(6 * 3600, 1800 * (2 ** (e["echecs"] - 2)))
+    return (maintenant - dernier).total_seconds() < fenetre
+
+
+def _noter_tentative(etat: dict, ev_cle: str, maintenant: datetime,
+                     succes: bool) -> None:
+    if succes:
+        etat.pop(ev_cle, None)
+        return
+    e = etat.get(ev_cle, {"echecs": 0})
+    e["echecs"] = e.get("echecs", 0) + 1
+    e["dernier_essai"] = maintenant.isoformat(timespec="seconds")
+    etat[ev_cle] = e
+
+
 def passage_resultats(journal_chemin: str | Path = "data/journal.jsonl",
                       archive_chemin: str | Path = "data/releves.jsonl",
                       max_appels: int = 25, max_appels_pmu: int = 8,
@@ -305,19 +375,45 @@ def passage_resultats(journal_chemin: str | Path = "data/journal.jsonl",
     # sportifs irrésolus en tête de file (retentés à chaque passage) ;
     # le premier événement PMU arrivait en position 205/264 et S3 n'a
     # jamais reçu un seul résultat depuis le lancement.
-    evenements_tries = sorted(en_attente.items(),
-                              key=lambda kv: not kv[0].startswith("pmu:"))
+    # §C33 : dans chaque famille, plus vieux début d'abord (la file
+    # se vide au lieu de tourner sur les mêmes événements), et
+    # backoff persistant — un événement tenté sans succès n'est pas
+    # retenté avant 30 min, puis fenêtre doublée jusqu'à 6 h.
+    etat = _lire_etat_resultats(journal_chemin)
+    resume["reportes_backoff"] = 0
+
+    def _cle_tri(kv):
+        ev, dets = kv
+        debut = dets[0].debut_evenement or ""
+        return (not ev.startswith("pmu:"), debut)
+
+    evenements_tries = sorted(en_attente.items(), key=_cle_tri)
     for ev_cle, dets in evenements_tries:
         res: ResultatEvenement | None = None
+        tente = False  # un appel réseau a réellement été fait (§C33)
+        if _en_backoff(etat, ev_cle, maintenant):
+            resume["reportes_backoff"] += 1
+            resume["sans_resultat"] += len(dets)
+            continue
         if ev_cle.startswith("pmu:"):
             m = re.match(r"pmu:(\d{8})-R(\d+)C(\d+)$", ev_cle)
+            # §C33 : l'arrivée PMU paraît quelques minutes après la
+            # course ; appeler avant 20 min gaspille un créneau de
+            # politesse de 30 s pour une erreur certaine.
+            _debut_ev = _instant(dets[0].debut_evenement)
+            if _debut_ev is not None and \
+                    (maintenant - _debut_ev).total_seconds() < 1200:
+                resume["sans_resultat"] += len(dets)
+                continue
             if m and resume["appels_pmu"] < max_appels_pmu:
                 jour = datetime.strptime(m.group(1), "%d%m%Y").date()
                 resume["appels_pmu"] += 1
+                tente = True
                 try:
                     r = pmu.collecter_resultat_course(jour, int(m.group(2)),
                                                       int(m.group(3)), ouvrir=ouvrir)
                     res = ResultatEvenement(ev_cle[4:], arrivee=r["arrivee"],
+                                            statuts=r.get("statuts"),
                                             source="pmu_arrivee", final=True)
                     if r["definitifs"]:
                         ecrire_releves(r["definitifs"], archive_chemin)
@@ -332,12 +428,15 @@ def passage_resultats(journal_chemin: str | Path = "data/journal.jsonl",
                 res = candidat
             elif dets[0].evenement_reference and resume["appels"] < max_appels:
                 resume["appels"] += 1
+                tente = True
                 try:
                     res = collecter_resolution_polymarket(
                         dets[0].evenement_reference, ouvrir=ouvrir)
                 except CollecteError as e:
                     resume["erreurs"][ev_cle] = str(e)
         if res is None or not res.final:
+            if tente:
+                _noter_tentative(etat, ev_cle, maintenant, succes=False)
             resume["sans_resultat"] += len(dets)
             continue
         for d in dets:
@@ -351,7 +450,10 @@ def passage_resultats(journal_chemin: str | Path = "data/journal.jsonl",
                 resume["par_source"][res.source] = resume["par_source"].get(res.source, 0) + 1
             else:
                 resume["sans_resultat"] += 1
+        _noter_tentative(etat, ev_cle, maintenant,
+                         succes=all(d.resultat is not None for d in dets))
 
+    _ecrire_etat_resultats(journal_chemin, etat)
     if resume["rattaches"]:
         journal.reecrire({i: d for i, d in indices.items()
                           if d.resultat is not None})

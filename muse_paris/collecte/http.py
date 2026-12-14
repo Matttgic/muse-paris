@@ -11,6 +11,7 @@ Règles du projet :
 from __future__ import annotations
 
 import json
+import threading
 import shutil
 import subprocess
 import time
@@ -22,6 +23,7 @@ USER_AGENT = "muse-paris/0.2 (collecte personnelle, basse frequence)"
 TIMEOUT_S = 20
 
 _dernier_appel: dict[str, float] = {}
+_VERROU_DELAI = threading.Lock()
 
 
 class CollecteError(Exception):
@@ -51,11 +53,18 @@ def get_json(url: str, delai_min_s: float = 2.0, timeout_s: float = TIMEOUT_S,
     """GET ``url`` et décode le JSON. Lève ``CollecteError`` en cas d'échec."""
     ouvrir = ouvrir or urllib.request.urlopen
     hote = urllib.request.urlparse(url).netloc
-    avant = _dernier_appel.get(hote)
-    if avant is not None:
-        reste = delai_min_s - (horloge() - avant)
-        if reste > 0:
-            pause(reste)
+    # §C33 : réservation atomique du créneau de politesse — sans
+    # verrou, des appels parallèles lisent le même « dernier appel »
+    # et partent en rafale (même défaut corrigé sur Unibet en §C30).
+    with _VERROU_DELAI:
+        avant = _dernier_appel.get(hote)
+        maintenant = horloge()
+        if avant is not None:
+            reste = delai_min_s - (maintenant - avant)
+            if reste > 0:
+                pause(reste)
+                maintenant = horloge()
+        _dernier_appel[hote] = maintenant
     requete = urllib.request.Request(url, headers={"User-Agent": USER_AGENT,
                                                    "Accept": "application/json"})
     brut = None

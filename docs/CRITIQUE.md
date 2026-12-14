@@ -829,3 +829,91 @@ là où l'ancien chemin croissait sans limite.
 coûte ~12 s par passage aujourd'hui, croissant avec la taille du
 fichier (bornée par le compactage 5 jours : ~3 millions de
 lignes à terme, ~30 s). Acceptable dans un passage de 600 s.
+
+## §C33 — La file résultats ne se vidait jamais (2026-12-14)
+
+Constat (watchdog 12:43 CET, vérifié) : cadence effective ~17 min
+devenue structurelle — 5e passage consécutif >15 min, phase
+clotures_resultats ~521 s stable alors que rattaches=0 depuis
+3 passages. Le rattrapage §C31 était résorbé ; la phase ne
+retombait pas.
+
+Cause prouvée : `resultat_turf` rendait None pour tout cheval
+absent de l'arrivée officielle. Or un PARTANT tombé/arrêté n'a pas
+d'ordreArrivee (vérifié sur R1C7 du 13-12 : chevaux 2 et 11,
+statut PARTANT, ordreArrivee null) — ses détections restaient en
+attente pour toujours. 31 événements PMU en attente, budget
+8/passage, ordre de file stable : les mêmes 8 courses étaient
+retentées à chaque passage (16 appels × 30 s de politesse ≈ 480 s)
+sans jamais rien rattacher, et les courses au-delà du budget
+n'étaient jamais atteintes. Même schéma côté sportif : 8 appels
+Polymarket/passage sur des événements irrésolus, retentés sans
+backoff.
+
+Correctif :
+- statuts participants récupérés avec l'arrivée ; mapping turf :
+  place 1 = gagne, place >1 ou PARTANT sans place = perdu,
+  NON_PARTANT = rembourse (profit 0, déjà géré par profit_paper).
+  Sans statuts (ancien format), comportement prudent inchangé.
+- file triée par début croissant dans chaque famille : elle se
+  vide au lieu de tourner.
+- backoff persistant (data/resultats_etat.json) : événement tenté
+  sans succès reporté 30 min, fenêtre doublée jusqu'à 6 h ; un
+  succès efface l'entrée ; un événement jamais tenté (budget) ne
+  compte pas comme échec.
+- pas d'appel PMU avant départ+20 min (arrivée non publiée avant).
+- lectures post-course PMU espacées de 10 s au lieu de 30 s
+  (aucune sensibilité cotes live ; la collecte en fenêtre T-35
+  reste à 30 s).
+- verrou de politesse dans get_json (réservation atomique du
+  créneau, même défaut que §C30 Unibet).
+
+Preuves (données réelles, copie du journal) : round 1 : 30
+rattachés (production : 0) ; rounds 2-3 : 97 puis 81 rattachés,
+phase 210 s pendant la vidange, 38 événements sportifs reportés
+par backoff. État stable attendu : appels PMU = courses du jour
+fraîchement terminées seulement, phase <~100 s, cadence 15 min
+restaurée. 142 tests verts (1 échec environnemental sur copie
+partielle, vert sur dépôt complet), empreinte inchangée.
+
+Ce qui pourrait rendre ce correctif faux : un statut PMU
+inattendu (le mapping ne rembourse que sur NON_PARTANT explicite ;
+tout autre statut non vide = perdu, à surveiller si PMU introduit
+un statut « annulé » distinct — les courses annulées rendraient
+alors des perdu au lieu de remboursé ; aucun cas observé). Le
+backoff peut retarder un résultat sportif légitime de quelques
+heures au pire (plafond 6 h) — sans effet sur les mesures, les
+clôtures étant indépendantes.
+
+## §C34 — Clôtures de référence périmées (2026-12-14)
+
+Constat (watchdog 15:56 CET, vérifié) : pendant la maintenance
+Pinnacle (depuis 12:29 UTC), capturer_clotures_reference prend le
+dernier relevé de référence avant le début — quel que soit son
+âge. Distribution mesurée sur les 52 clôtures de référence des
+prises : médiane 5,4 min, max normal ~26 min ; les 2 prises du
+match de 13:00 UTC pendant la panne portent une « clôture » vieille
+de 55 min. 60 prises Pinnacle à événements futurs sont exposées si
+la maintenance dure. Une clôture vieille de plusieurs heures
+biaise le CLV (elle mesure un état de marché qui n'est plus la
+clôture) sans aucun signal dans le journal.
+
+Correctif : âge du dernier relevé de référence journalisé à la
+capture (age_cloture_reference_min) ; au-delà de 45 min (max
+normal mesuré 26 min + marge), la clôture est périmée : valeur
+conservée pour réanalyse, mais clv_reference rend None (repli
+book, compté et signalé dans le rapport). Rétro-remplissage des
+âges existants depuis l'archive : 58 564 clôtures âgées, 808
+périmées (1,4 %, surtout périodes de cadence dégradée) ; effet
+sur le titre S1 : +7,89 % -> +7,84 % (n inchangé, 1 prise en
+repli book). Le seuil de 45 min est une convention de mesure,
+pas un paramètre de stratégie : il ne change ni les détections
+ni les prises, seulement la validité d'une clôture — même classe
+que §C1 (mesurer contre la mauvaise clôture).
+
+Ce qui pourrait rendre ce correctif faux : un marché de
+référence légitimement figé >45 min avant le début (marché
+illiquide sans mouvement) serait exclu à tort ; le coût est une
+perte de n, pas un biais — le sens conservateur. Les clôtures
+d'avant §C34 sans âge rétro-rempli (archive purgée) restent
+tolérées : le rétro-remplissage couvre tout l'historique actuel.

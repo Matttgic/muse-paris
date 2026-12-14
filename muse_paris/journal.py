@@ -70,6 +70,11 @@ class Detection:
     # probabilité juste de la sélection à la clôture de la référence.
     p_cloture_reference: float | None = None
     cloture_reference_lue_le: str | None = None
+    # §C34 : âge (min) du dernier relevé de référence avant le début.
+    # Au-delà de AGE_CLOTURE_REFERENCE_MAX_MIN, la « clôture » est un
+    # état périmé (ex. panne Pinnacle) : la valeur est conservée mais
+    # ne compte plus comme CLV de référence.
+    age_cloture_reference_min: float | None = None
     resultat: str | None = None             # "gagne" | "perdu" | "rembourse"
     resultat_le: str | None = None          # horodatage de rattachement du résultat
 
@@ -102,6 +107,14 @@ class Detection:
         from .clv import clv_ev
         return clv_ev(self.cote_prise, self.cotes_cloture, self.indice_cloture)
 
+    AGE_CLOTURE_REFERENCE_MAX_MIN = 45.0
+
+    @property
+    def cloture_reference_perimee(self) -> bool:
+        return (self.age_cloture_reference_min is not None
+                and self.age_cloture_reference_min
+                > self.AGE_CLOTURE_REFERENCE_MAX_MIN)
+
     @property
     def clv_reference(self) -> float | None:
         """CLV vs clôture de la RÉFÉRENCE sharp : le critère principal.
@@ -110,7 +123,7 @@ class Detection:
         référence n'a pas été capturée (archive trop courte, événement
         non apparié à la clôture).
         """
-        if self.p_cloture_reference is None:
+        if self.p_cloture_reference is None or self.cloture_reference_perimee:
             return None
         return self.p_cloture_reference * self.cote_prise - 1.0
 
