@@ -192,6 +192,57 @@ class Journal:
             out.append(det)
         return out
 
+    def lire_flux(self):
+        """Itère (index_ligne, Detection) sans tout charger (§C32).
+
+        L'index est le numéro de ligne physique (0-based), lignes
+        vides et illisibles comprises : c'est la clé de `reecrire`.
+        """
+        self.lignes_illibles = 0
+        if not self.chemin.exists():
+            return
+        champs = set(Detection.__dataclass_fields__)
+        with self.chemin.open(encoding="utf-8") as f:
+            for index, ligne in enumerate(f):
+                ligne = ligne.strip()
+                if not ligne:
+                    continue
+                try:
+                    data = json.loads(ligne)
+                    if not isinstance(data, dict):
+                        raise ValueError("ligne non-objet")
+                    det = Detection(**{k: v for k, v in data.items()
+                                       if k in champs})
+                    det.valider()
+                except (json.JSONDecodeError, TypeError, ValueError):
+                    self.lignes_illibles += 1
+                    continue
+                yield index, det
+
+    def reecrire(self, maj: dict[int, "Detection"]) -> None:
+        """Réécrit le journal en flux, en remplaçant les lignes de `maj`.
+
+        Les autres lignes sont recopiées telles quelles (y compris
+        illisibles : on ne détruit rien en silence). Atomique
+        (tmp + fsync + replace), mémoire bornée (§C32).
+        """
+        if not maj:
+            return
+        tmp = self.chemin.with_suffix(".tmp")
+        with self.chemin.open(encoding="utf-8") as src, \
+                tmp.open("w", encoding="utf-8") as dst:
+            for index, ligne in enumerate(src):
+                det = maj.get(index)
+                if det is not None:
+                    dst.write(json.dumps(asdict(det),
+                                         ensure_ascii=False) + "\n")
+                else:
+                    dst.write(ligne if ligne.endswith("\n")
+                              else ligne + "\n")
+            dst.flush()
+            os.fsync(dst.fileno())
+        tmp.replace(self.chemin)
+
     def ecrire_tout(self, detections: list[Detection]) -> None:
         """Réécrit le journal atomiquement (tmp + fsync + replace)."""
         tmp = self.chemin.with_suffix(".tmp")

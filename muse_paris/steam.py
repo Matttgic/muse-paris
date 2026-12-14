@@ -217,18 +217,20 @@ def detecter_steam(releves_book: list[Releve], releves_ref: list[Releve],
     return out
 
 
+def cle_s2(d: Detection) -> tuple | None:
+    """Clé de déduplication S2 d'une détection (None si pas S2)."""
+    if d.strategie != "S2":
+        return None
+    famille = d.marche.split(":", 1)[0]
+    ligne = None
+    if "@" in d.marche:
+        try:
+            ligne = float(d.marche.rsplit("@", 1)[1])
+        except ValueError:
+            ligne = None
+    return ("S2", d.evenement, famille, d.selection, ligne, d.detecte_le)
+
+
 def cles_journalisees(detections: list[Detection]) -> set[tuple]:
     """Clés de déduplication S2 depuis le journal existant."""
-    cles = set()
-    for d in detections:
-        if d.strategie != "S2":
-            continue
-        famille = d.marche.split(":", 1)[0]
-        ligne = None
-        if "@" in d.marche:
-            try:
-                ligne = float(d.marche.rsplit("@", 1)[1])
-            except ValueError:
-                ligne = None
-        cles.add(("S2", d.evenement, famille, d.selection, ligne, d.detecte_le))
-    return cles
+    return {c for d in detections if (c := cle_s2(d)) is not None}

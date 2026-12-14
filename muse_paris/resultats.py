@@ -265,18 +265,14 @@ def passage_resultats(journal_chemin: str | Path = "data/journal.jsonl",
     """
     maintenant = maintenant or datetime.now(timezone.utc)
     journal = Journal(journal_chemin)
-    detections = journal.lire()
-    archive = archive_releves if archive_releves is not None \
-        else lire_releves(Path(archive_chemin), fenetre_jours=21.0,
-                          maintenant=maintenant)
-    equipes = _equipes_depuis_archive(archive)
-    scores_archive = resultats_depuis_archive(archive, maintenant)
-
     resume = {"rattaches": 0, "par_source": {}, "sans_resultat": 0,
               "appels": 0, "appels_pmu": 0, "erreurs": {}}
-    # Regroupe les détections en attente par événement
+    # §C32 : journal en flux — seules les détections en attente de
+    # résultat restent en mémoire, avec leur index de ligne pour la
+    # réécriture en flux.
     en_attente: dict[str, list[Detection]] = {}
-    for d in detections:
+    indices: dict[int, Detection] = {}
+    for idx, d in journal.lire_flux():
         if d.resultat is not None or not d.debut_evenement:
             continue
         if phase is not None and d.phase != phase:
@@ -287,6 +283,22 @@ def passage_resultats(journal_chemin: str | Path = "data/journal.jsonl",
             continue
         if debut <= maintenant:
             en_attente.setdefault(d.evenement, []).append(d)
+            indices[idx] = d
+    # Archive : relevés ciblés sur les événements en attente (flux),
+    # équivalent exact au chargement complet pour les scores Kambi
+    # et les noms d'équipes, qui ne regardent que ces événements.
+    if archive_releves is not None:
+        archive = archive_releves
+    else:
+        from .collecte.base import lire_releves_cibles
+        ids = {ev.split(":", 1)[-1] for ev in en_attente}
+        debuts = {}
+        for ev, dets in en_attente.items():
+            if dets and dets[0].debut_evenement:
+                debuts[ev.split(":", 1)[-1]] = dets[0].debut_evenement
+        archive = lire_releves_cibles(archive_chemin, ids, debuts=debuts)
+    equipes = _equipes_depuis_archive(archive)
+    scores_archive = resultats_depuis_archive(archive, maintenant)
 
     # §C31 : les courses PMU passent EN PREMIER avec un budget dédié.
     # Avant : un seul budget partagé, consommé par les événements
@@ -341,7 +353,8 @@ def passage_resultats(journal_chemin: str | Path = "data/journal.jsonl",
                 resume["sans_resultat"] += 1
 
     if resume["rattaches"]:
-        journal.ecrire_tout(detections)
+        journal.reecrire({i: d for i, d in indices.items()
+                          if d.resultat is not None})
     resume["termine_le"] = maintenant_iso()
     return resume
 

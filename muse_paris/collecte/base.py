@@ -18,6 +18,7 @@ de ~13 000 lignes par passage, presque toutes identiques.
 from __future__ import annotations
 
 import json
+import sys
 import math
 import os
 import re
@@ -45,7 +46,7 @@ def _parse_iso(brut) -> datetime | None:
         return None
 
 
-@dataclass
+@dataclass(slots=True)
 class Releve:
     """Une cote observée chez une source, à un instant donné."""
 
@@ -189,6 +190,7 @@ def ecrire_releves(releves: list[Releve], chemin: str | Path) -> int:
 
 
 _RE_RELEVE_LE = re.compile(rb'"releve_le":\s*"([^"]+)"')
+_RE_EVENEMENT_ID = re.compile(rb'"evenement_id":\s*"([^"]+)"')
 
 
 def lire_releves(chemin: str | Path, fenetre_jours: float | None = None,
@@ -211,10 +213,11 @@ def lire_releves(chemin: str | Path, fenetre_jours: float | None = None,
         maintenant = maintenant or datetime.now(timezone.utc)
         seuil = (maintenant - timedelta(days=fenetre_jours)).isoformat(timespec="seconds")
     out: list[Releve] = []
-    for ligne in chemin.read_bytes().splitlines():
-        r = _parser_ligne(ligne, seuil)
-        if r is not None:
-            out.append(r)
+    with chemin.open("rb") as f:  # §C32 : flux, pas read_bytes()
+        for ligne in f:
+            r = _parser_ligne(ligne, seuil)
+            if r is not None:
+                out.append(r)
     return out
 
 
@@ -235,9 +238,127 @@ def _parser_ligne(ligne: bytes, seuil: str | None = None) -> Releve | None:
     if not isinstance(data, dict):
         return None
     try:
+        # §C32 : interner les chaînes très répétées (source, marché,
+        # statut, événement) — à 600 000 relevés/jour, les copies
+        # dominaient l'empreinte mémoire du cache.
+        for champ in ("source", "marche", "statut", "evenement_id",
+                      "evenement", "selection", "releve_le",
+                      "debut_evenement"):
+            if isinstance(data.get(champ), str):
+                data[champ] = sys.intern(data[champ])
         return Releve(**{k: v for k, v in data.items() if k in _CHAMPS_RELEVE})
     except (TypeError, ValueError):
         return None
+
+
+def lire_releves_cibles(chemin: str | Path,
+                        evenement_ids: set[str],
+                        debuts: dict[str, str] | None = None) -> list[Releve]:
+    """Relevés des seuls événements demandés, en flux (§C32).
+
+    Équivalent exact, pour les clôtures et les résultats, à charger
+    toute l'archive puis filtrer par événement : les consommateurs
+    (capturer_clotures, capturer_clotures_reference,
+    resultats_depuis_archive) ne regardent que ces événements-là.
+
+    Avec ``debuts`` (evenement_id -> début ISO), réduction en plus :
+    ne garder, par (source, événement, marché, sélection, ligne),
+    que le dernier relevé au plus tard au début — c'est exactement
+    ce que les captures de clôture sélectionnent — plus le dernier
+    relevé porteur d'un score par événement (résultats Kambi).
+    Mémoire bornée par les événements en attente, pas par l'archive.
+    """
+    chemin = Path(chemin)
+    if not evenement_ids or not chemin.exists():
+        return []
+    ids_b = {eid.encode() for eid in evenement_ids}
+    if debuts is None:
+        out: list[Releve] = []
+        with chemin.open("rb") as f:
+            for ligne in f:
+                m = _RE_EVENEMENT_ID.search(ligne)
+                if m is None or m.group(1) not in ids_b:
+                    continue
+                r = _parser_ligne(ligne)
+                if r is not None and r.evenement_id in evenement_ids:
+                    out.append(r)
+        return out
+    derniers: dict[tuple, Releve] = {}
+    scores: dict[str, Releve] = {}
+    with chemin.open("rb") as f:
+        for ligne in f:
+            m = _RE_EVENEMENT_ID.search(ligne)
+            if m is None or m.group(1) not in ids_b:
+                continue
+            r = _parser_ligne(ligne)
+            if r is None or r.evenement_id not in evenement_ids:
+                continue
+            debut = debuts.get(r.evenement_id)
+            if debut is not None and r.releve_le > debut:
+                # après le début : seul un score live peut encore servir
+                if r.extra.get("score_dom") is not None:
+                    actuel = scores.get(r.evenement_id)
+                    if actuel is None or actuel.releve_le < r.releve_le:
+                        scores[r.evenement_id] = r
+                continue
+            cle = (r.source, r.evenement_id, r.marche, r.selection,
+                   r.ligne)
+            actuel = derniers.get(cle)
+            if actuel is None or actuel.releve_le <= r.releve_le:
+                derniers[cle] = r
+            if r.extra.get("score_dom") is not None:
+                actuel_s = scores.get(r.evenement_id)
+                if actuel_s is None or actuel_s.releve_le < r.releve_le:
+                    scores[r.evenement_id] = r
+    out = list(derniers.values())
+    vus = {id(r) for r in out}
+    out.extend(r for r in scores.values() if id(r) not in vus)
+    return out
+
+
+def _liberer_memoire() -> None:
+    """Rend au système les arènes libérées après un gros parsing.
+
+    Sans cela, l'allocateur conserve les blocs des dicts JSON
+    transitoires et le RSS reste au pic du chargement (§C32).
+    """
+    try:
+        import ctypes
+        ctypes.CDLL("libc.so.6").malloc_trim(0)
+    except Exception:
+        pass
+
+
+def graines_avant(chemin: str | Path, seuil_iso: str,
+                  cles: set[tuple]) -> list[Releve]:
+    """Dernier relevé de chaque clé avant ``seuil_iso``, en flux (§C32).
+
+    Graine d'état cumulatif pour S2 : avec un cache mémoire de 12 h,
+    un prix inchangé depuis plus de 12 h disparaîtrait de la série ;
+    ce passage en flux retrouve le vrai dernier relevé, exactement
+    comme le calcul sur archive complète (égalité d'horodatage : le
+    dernier écrit gagne, comme le tri stable du plein).
+    """
+    chemin = Path(chemin)
+    if not cles or not chemin.exists():
+        return []
+    graines: dict[tuple, Releve] = {}
+    with chemin.open("rb") as f:
+        for ligne in f:
+            m = _RE_RELEVE_LE.search(ligne)
+            if m is None or m.group(1).decode("utf-8", "replace") >= seuil_iso:
+                continue
+            r = _parser_ligne(ligne)
+            if r is None:
+                continue
+            cle = (r.source, r.evenement_id, r.marche, r.selection,
+                   r.ligne)
+            if cle not in cles:
+                continue
+            actuel = graines.get(cle)
+            if actuel is None or actuel.releve_le <= r.releve_le:
+                graines[cle] = r
+    return list(graines.values())
 
 
 class CacheArchive:
@@ -268,29 +389,44 @@ class CacheArchive:
         st = chemin.stat()
         if st.st_ino != self._inode or st.st_size < self._offset:
             self._inode, self._offset, self._releves = st.st_ino, 0, []
+        maintenant = maintenant or datetime.now(timezone.utc)
+        seuil = None
+        if fenetre_jours is not None:
+            seuil = (maintenant - timedelta(days=fenetre_jours)).isoformat(
+                timespec="seconds")
         if st.st_size > self._offset:
+            # §C32 : lecture en flux ligne par ligne (l'ancien
+            # f.read() + splitlines() doublait le fichier en RAM et
+            # parsait tout avant d'élaguer). Seules les lignes
+            # complètes sont consommées ; le seuil écarte les vieux
+            # relevés sans les matérialiser.
             with chemin.open("rb") as f:
                 f.seek(self._offset)
-                bloc = f.read()
-            fin = bloc.rfind(b"\n")
-            if fin >= 0:
-                for ligne in bloc[:fin + 1].splitlines():
-                    r = _parser_ligne(ligne)
+                for ligne in f:
+                    if not ligne.endswith(b"\n"):
+                        break  # écriture en cours : ne pas consommer
+                    self._offset += len(ligne)
+                    r = _parser_ligne(ligne, seuil)
                     if r is not None:
                         self._releves.append(r)
-                self._offset += fin + 1
+            _liberer_memoire()
         if fenetre_jours is None:
             return list(self._releves)
-        maintenant = maintenant or datetime.now(timezone.utc)
-        seuil = (maintenant - timedelta(days=fenetre_jours)).isoformat(timespec="seconds")
         # Élagage mémoire : ne garder que la fenêtre (l'archive disque
         # reste la source de vérité, relue si la fenêtre s'élargit).
         self._releves = [r for r in self._releves if r.releve_le >= seuil]
         return list(self._releves)
 
 
-def compacter_archive(chemin: str | Path, jours: float = 21.0) -> dict:
+def compacter_archive(chemin: str | Path, jours: float = 5.0) -> dict:
     """Réécrit l'archive en ne gardant que les ``jours`` derniers jours.
+
+    §C32 : les relevés PMU sont conservés sans limite d'âge — la
+    rétention S3 du rapport se calcule sur l'historique complet des
+    courses comptées, et ils représentent ~0,1 % du volume. Les
+    relevés sportifs de plus de 5 jours ne servent plus à rien
+    (clôtures et résultats se rattachent dans les heures qui suivent
+    l'événement ; S2 travaille sur 6 h).
 
     Réécriture atomique (fichier temporaire + renommage) : un crash
     pendant le compactage laisse l'archive d'origine intacte. Les
@@ -314,7 +450,8 @@ def compacter_archive(chemin: str | Path, jours: float = 21.0) -> dict:
                 d = json.loads(ligne)
             except json.JSONDecodeError:
                 continue
-            if (d.get("releve_le") or "") >= seuil:
+            if (d.get("source") or "").startswith("pmu") or \
+                    (d.get("releve_le") or "") >= seuil:
                 dst.write(ligne if ligne.endswith("\n") else ligne + "\n")
                 apres += 1
     tmp.replace(chemin)

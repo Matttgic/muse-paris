@@ -8,6 +8,9 @@ WorkingDirectory=/home/hatch/workspace/repos/muse-paris
 EnvironmentFile=/etc/environment
 ExecStart=/home/hatch/workspace/repos/edge-ultime/.venv/bin/python -m muse_paris.lanceur --officiel --intervalle-min 15
 Restart=on-failure
+# §C32 : plafond mémoire — le service se redémarre proprement
+# plutôt que d'être tué au hasard par le système sous pression.
+MemoryMax=2500M
 RestartSec=120
 TimeoutStopSec=1800
 KillMode=control-group

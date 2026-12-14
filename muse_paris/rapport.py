@@ -257,8 +257,18 @@ def main(argv: list[str] | None = None) -> int:
     journal = Journal(args.journal)
     archive = None
     if args.archive:
-        from .collecte.base import lire_releves
-        archive = lire_releves(Path(args.archive))
+        # §C32 : seuls les relevés PMU servent à la rétention S3
+        # (instantanes les filtre de toute façon) — lecture en flux
+        # plutôt que l'archive entière en mémoire.
+        from .collecte.base import _parser_ligne
+        archive = []
+        with Path(args.archive).open("rb") as f:
+            for ligne in f:
+                if b'"pmu"' not in ligne[:60] and b'"source": "pmu"' not in ligne:
+                    continue
+                r = _parser_ligne(ligne)
+                if r is not None and r.source.startswith("pmu"):
+                    archive.append(r)
     phase = None if args.phase == "toutes" else args.phase
     entete = f"Phase comptée : **{args.phase}**."
     epoque_path = Path("data/epoque.json")

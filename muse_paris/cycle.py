@@ -73,7 +73,10 @@ BANKROLL_PAPER = 1000.0
 LIQUIDITE_MIN = 1000.0        # liquidité Polymarket minimale pour une référence
 AGE_REFERENCE_MAX_S = 6 * 3600.0   # référence plus vieille que 6 h = périmée
 MISE_PLATE_TURF = 10.0        # S3 : mise plate paper (Kelly turf = modèle calibré d'abord)
-FENETRE_ARCHIVE_JOURS = 21.0  # fenêtre lue par passage (clôtures, S2, résultats)
+FENETRE_ARCHIVE_JOURS = 0.5  # §C32 : cache mémoire = S2 seul (6 h + graine 6 h) ;
+# clôtures et résultats lisent l'archive en flux ciblé (lire_releves_cibles),
+# sans borne d'âge — un relevé de référence vieux de 4 jours reste le
+# dernier état connu et doit compter dans la clôture.
 FENETRE_STEAM_H = 6.0  # §C30 : mouvements ≤ 60 min détectés au passage suivant ;
                         # 6 h + graine couvrent largement les trous de collecte
                         # 24 h + graine d'état suffisent et bornent le coût
@@ -908,13 +911,14 @@ def passage(archive: str | Path = "data/releves.jsonl",
 
     _t_phase = time.monotonic()
     journal = Journal(journal_chemin)
-    toutes = journal.lire()
-    existantes = [d for d in toutes if d.phase == phase]
+    # §C32 : lecture du journal en flux. On ne garde en mémoire que
+    # les agrégats (bankroll, clés de déduplication, mises par
+    # événement, clés S2) et les détections en attente de clôture —
+    # le journal croît de ~40 000 lignes/jour, le charger entier
+    # coûtait des gigaoctets.
+    from .steam import cle_s2 as _cle_s2
     journalisees_passage: list[Detection] = []
-    if journal.lignes_illibles:
-        resume["journal_lignes_illibles"] = journal.lignes_illibles
-    bankroll = bankroll_courante(existantes)
-    resume["bankroll_paper"] = round(bankroll, 2)
+    profits = 0.0
     deja_mise: dict[str, float] = defaultdict(float)
     # Déduplication (critique §C2), dans la phase du passage : même
     # opportunité à cote inchangée déjà journalisée -> ignorée ; pari
@@ -922,11 +926,29 @@ def passage(archive: str | Path = "data/releves.jsonl",
     # rejet « doublon ».
     vues: dict[tuple, float] = {}
     prises_cles: set[tuple] = set()
-    for d in existantes:
+    cles_s2: set[tuple] = set()
+    en_attente_cloture: list[tuple[int, Detection]] = []
+    _maintenant = datetime.now(timezone.utc)
+    for _idx, d in journal.lire_flux():
+        if d.phase != phase:
+            continue
+        profits += d.profit_paper or 0.0
         vues[_cle_detection(d)] = d.cote_prise
         if d.prise:
             deja_mise[d.evenement] += d.mise_paper
             prises_cles.add(_cle_detection(d))
+        _c = _cle_s2(d)
+        if _c is not None:
+            cles_s2.add(_c)
+        _debut = _instant(d.debut_evenement)
+        if _debut is not None and _debut <= _maintenant and (
+                d.cotes_cloture is None or
+                (d.evenement_reference and d.p_cloture_reference is None)):
+            en_attente_cloture.append((_idx, d))
+    if journal.lignes_illibles:
+        resume["journal_lignes_illibles"] = journal.lignes_illibles
+    bankroll = max(100.0, BANKROLL_PAPER + profits)
+    resume["bankroll_paper"] = round(bankroll, 2)
 
     def journaliser(dets: list[Detection]) -> None:
         lot: list[Detection] = []
@@ -1064,8 +1086,21 @@ def passage(archive: str | Path = "data/releves.jsonl",
     # construites une fois par source au lieu d'une fois par book.
     try:
         from .steam import _series_reference, cles_journalisees, detecter_steam
-        cles = cles_journalisees(toutes + journalisees_passage)
-        fenetre = _fenetre_steam(archive_recente)
+        cles = cles_s2 | cles_journalisees(journalisees_passage)
+        # §C32 : le cache mémoire ne couvre que 12 h ; la graine
+        # d'état (dernier prix avant la fenêtre de 6 h) est retrouvée
+        # en flux sur l'archive disque pour les clés de la fenêtre —
+        # identique à la graine calculée sur archive complète.
+        _seuil_steam = (datetime.now(timezone.utc)
+                        - timedelta(hours=FENETRE_STEAM_H)).isoformat(
+                            timespec="seconds")
+        _cles_fenetre = {(r.source, r.evenement_id, r.marche,
+                          r.selection, r.ligne)
+                         for r in archive_recente
+                         if r.releve_le >= _seuil_steam}
+        from .collecte.base import graines_avant
+        _graines = graines_avant(archive, _seuil_steam, _cles_fenetre)
+        fenetre = _fenetre_steam(archive_recente + _graines)
         refs_fenetre = {source: [r for r in fenetre if r.source == source]
                         for source in ("pinnacle", "polymarket")}
         series_ref = {source: _series_reference(rels, source)
@@ -1087,12 +1122,31 @@ def passage(archive: str | Path = "data/releves.jsonl",
     resume["durees_phases"]["archive_s2"] = round(time.monotonic() - _t_phase, 1)
     _t_phase = time.monotonic()
 
-    detections = toutes + journalisees_passage
-    phase_dets = [d for d in detections if d.phase == phase]
-    n_clot = capturer_clotures(phase_dets, archive_recente)
-    n_clot_ref = capturer_clotures_reference(phase_dets, archive_recente)
+    # §C32 : clôtures sur relevés ciblés (flux sur l'archive, seuls
+    # les événements en attente), réécriture du journal en flux.
+    phase_dets = [d for _i, d in en_attente_cloture]
+    ids_cibles: set[str] = set()
+    debuts_cibles: dict[str, str] = {}
+    for d in phase_dets:
+        _bid = d.evenement.partition(":")[2]
+        ids_cibles.add(_bid)
+        if d.debut_evenement:
+            debuts_cibles[_bid] = d.debut_evenement
+        if d.evenement_reference:
+            ids_cibles.add(d.evenement_reference)
+            if d.debut_evenement:
+                debuts_cibles[d.evenement_reference] = d.debut_evenement
+    from .collecte.base import lire_releves_cibles
+    releves_cibles = lire_releves_cibles(archive, ids_cibles,
+                                         debuts=debuts_cibles)
+    _avant = {id(d): (d.cotes_cloture, d.p_cloture_reference)
+              for d in phase_dets}
+    n_clot = capturer_clotures(phase_dets, releves_cibles)
+    n_clot_ref = capturer_clotures_reference(phase_dets, releves_cibles)
     if n_clot or n_clot_ref:
-        journal.ecrire_tout(detections)
+        journal.reecrire({_i: d for _i, d in en_attente_cloture
+                          if _avant[id(d)] != (d.cotes_cloture,
+                                               d.p_cloture_reference)})
     resume["clotures"] = n_clot
     resume["clotures_reference"] = n_clot_ref
 
@@ -1104,8 +1158,7 @@ def passage(archive: str | Path = "data/releves.jsonl",
             # le passage suivant sans rien fausser).
             resume["resultats"] = passage_resultats(
                 journal_chemin, archive, ouvrir=ouvrir, phase=phase,
-                archive_releves=archive_recente, max_appels=8,
-                max_appels_pmu=8)
+                max_appels=8, max_appels_pmu=8)
         except Exception as e:
             resume["erreurs"]["resultats"] = f"{type(e).__name__}: {e}"
     resume["durees_phases"]["clotures_resultats"] = round(

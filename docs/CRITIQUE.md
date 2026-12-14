@@ -780,3 +780,52 @@ les résultats et clôtures S3 se reconstruisent au fil des passages.
 **Leçon** : un compteur à zéro sur une stratégie entière doit être
 une alerte, pas un état. Le rapport hebdomadaire lit désormais les
 résultats par stratégie ; un zéro persistant sur S3 y sera visible.
+
+## §C32 — Le service pesait 3,2 Gio et grossissait sans borne (2026-12-14)
+
+**Constat** : le processus de collecte occupait 3,24 Gio de RAM pour
+1,2 million de relevés, et tout croissait linéairement — archive
+21 jours en mémoire (~600 000 relevés/jour → 12 millions à terme),
+journal entier relu et réécrit à chaque passage (~40 000
+lignes/jour). Le 14 décembre au matin, un processus concurrent de
+3 Gio a suffi à faire tuer le service 4 fois (trou de 55 min,
+aucune contamination). La collecte « très solide » exigée par Matt
+ne peut pas reposer sur un processus qui sature la machine.
+
+**Correctifs, tous à mesures identiques** :
+- Journal lu et réécrit en flux : seuls les agrégats (bankroll,
+  clés de déduplication, mises par événement, clés S2) et les
+  détections en attente de clôture/résultat restent en mémoire.
+  La réécriture remplace les lignes modifiées et recopie les
+  autres telles quelles, lignes illisibles comprises.
+- Clôtures et résultats : relevés ciblés lus en flux sur
+  l'archive disque (pré-filtre par événement, réduction au dernier
+  relevé par clé avant le début — exactement ce que les captures
+  sélectionnent, plus le dernier score par événement). Aucune
+  borne d'âge : un relevé de référence vieux de 4 jours reste le
+  dernier état connu et compte dans la clôture (test de
+  régression dédié).
+- Cache mémoire réduit à 12 h (S2 seul) ; la graine d'état S2 est
+  retrouvée en flux sur le disque, identique à la graine calculée
+  sur archive complète (prouvé sur données réelles : 17 563
+  graines, 0 différence).
+- Chargement du cache en flux avec seuil (l'ancien `f.read()` +
+  `splitlines()` doublait le fichier en RAM), `slots` et
+  internement des chaînes répétées, `malloc_trim` après parsing.
+- Compactage : relevés sportifs 5 jours, relevés PMU conservés
+  sans limite (la rétention S3 se calcule sur l'historique
+  complet ; ~0,1 % du volume).
+- `MemoryMax=2500M` dans l'unité systemd : redémarrage propre
+  plutôt que kill aléatoire sous pression.
+
+**Équivalences prouvées sur données réelles** : clôtures
+414/414 et 0 différence sur 8 522 détections en attente entre
+ancien et nouveau chemin ; graine S2 identique ; empreinte des
+paramètres inchangée. **Mémoire mesurée : 491 Mio contre
+3 244 Mio**, et bornée (fenêtre 12 h + événements en attente),
+là où l'ancien chemin croissait sans limite.
+
+**Limite honnête** : le passage en flux sur l'archive disque
+coûte ~12 s par passage aujourd'hui, croissant avec la taille du
+fichier (bornée par le compactage 5 jours : ~3 millions de
+lignes à terme, ~30 s). Acceptable dans un passage de 600 s.
