@@ -319,7 +319,11 @@ def boucle(intervalle_min: float = INTERVALLE_DEFAUT_MIN,
                            # de durée de passage est inattribuable.
                            "durees_sources", "durees_phases",
                            "ligues_pinnacle", "profondeur_evenements",
-                           "detections_par_strategie")})
+                           "detections_par_strategie",
+                           # §C31 : le résumé des résultats (appels,
+                           # rattachements) — sans lui, une famine de
+                           # budget comme celle de S3 reste invisible.
+                           "resultats")})
             sante = maj_sante(resume, chemin_sante)
             ligne["echecs_consecutifs"] = {
                 s: sante["sante"].get(s, {}).get("echecs_consecutifs", 0)

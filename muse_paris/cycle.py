@@ -557,7 +557,12 @@ def capturer_clotures(detections: list[Detection], archive: list[Releve],
                 ligne_cible = float(ligne_txt)
             except ValueError:
                 continue
-        rels = [r for r in par_cle.get((book, ev_id, marche_book), [])
+        # §C31 : les relevés PMU portent le marché complet
+        # (« turf:simple_gagnant ») là où les books portent le suffixe ;
+        # sans ce repli, aucune clôture S3 n'était jamais capturée.
+        rels_bruts = par_cle.get((book, ev_id, marche_book)) or \
+            par_cle.get((book, ev_id, d.marche), [])
+        rels = [r for r in rels_bruts
                 if ligne_cible is None or r.ligne == ligne_cible]
         if not rels:
             continue
@@ -1099,7 +1104,8 @@ def passage(archive: str | Path = "data/releves.jsonl",
             # le passage suivant sans rien fausser).
             resume["resultats"] = passage_resultats(
                 journal_chemin, archive, ouvrir=ouvrir, phase=phase,
-                archive_releves=archive_recente, max_appels=8)
+                archive_releves=archive_recente, max_appels=8,
+                max_appels_pmu=8)
         except Exception as e:
             resume["erreurs"]["resultats"] = f"{type(e).__name__}: {e}"
     resume["durees_phases"]["clotures_resultats"] = round(

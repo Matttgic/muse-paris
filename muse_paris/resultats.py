@@ -251,7 +251,8 @@ def _equipes_depuis_archive(archive: list[Releve]) -> dict[str, tuple[str, str]]
 
 def passage_resultats(journal_chemin: str | Path = "data/journal.jsonl",
                       archive_chemin: str | Path = "data/releves.jsonl",
-                      max_appels: int = 25, ouvrir=None,
+                      max_appels: int = 25, max_appels_pmu: int = 8,
+                      ouvrir=None,
                       maintenant: datetime | None = None,
                       phase: str | None = None,
                       archive_releves: list[Releve] | None = None) -> dict:
@@ -272,7 +273,7 @@ def passage_resultats(journal_chemin: str | Path = "data/journal.jsonl",
     scores_archive = resultats_depuis_archive(archive, maintenant)
 
     resume = {"rattaches": 0, "par_source": {}, "sans_resultat": 0,
-              "appels": 0, "erreurs": {}}
+              "appels": 0, "appels_pmu": 0, "erreurs": {}}
     # Regroupe les détections en attente par événement
     en_attente: dict[str, list[Detection]] = {}
     for d in detections:
@@ -287,13 +288,20 @@ def passage_resultats(journal_chemin: str | Path = "data/journal.jsonl",
         if debut <= maintenant:
             en_attente.setdefault(d.evenement, []).append(d)
 
-    for ev_cle, dets in en_attente.items():
+    # §C31 : les courses PMU passent EN PREMIER avec un budget dédié.
+    # Avant : un seul budget partagé, consommé par les événements
+    # sportifs irrésolus en tête de file (retentés à chaque passage) ;
+    # le premier événement PMU arrivait en position 205/264 et S3 n'a
+    # jamais reçu un seul résultat depuis le lancement.
+    evenements_tries = sorted(en_attente.items(),
+                              key=lambda kv: not kv[0].startswith("pmu:"))
+    for ev_cle, dets in evenements_tries:
         res: ResultatEvenement | None = None
         if ev_cle.startswith("pmu:"):
             m = re.match(r"pmu:(\d{8})-R(\d+)C(\d+)$", ev_cle)
-            if m and resume["appels"] < max_appels:
+            if m and resume["appels_pmu"] < max_appels_pmu:
                 jour = datetime.strptime(m.group(1), "%d%m%Y").date()
-                resume["appels"] += 1
+                resume["appels_pmu"] += 1
                 try:
                     r = pmu.collecter_resultat_course(jour, int(m.group(2)),
                                                       int(m.group(3)), ouvrir=ouvrir)

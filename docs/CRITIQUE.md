@@ -750,3 +750,33 @@ une relecture complète — tests dédiés. (3) parallélisme Unibet :
 sans verrou, le délai poli par hôte devenait racy ; verrou ajouté.
 Aucun paramètre de stratégie touché (empreinte inchangée) : ce sont
 des changements d'infrastructure, pas de sélection.
+
+## §C31 — S3 mesurait dans le vide depuis le lancement (2026-12-14)
+
+**Constat (watchdog 09:26, vérifié indépendamment)** : 457 détections
+S3 officielles, 42 prises, **0 clôture et 0 résultat**, pendant que
+S1/S2/S4 accumulaient des dizaines de milliers de clôtures et
+13 607 résultats. La stratégie turf — celle dont le verdict exige
+500 paris — ne produisait aucune mesure de rétention exploitable
+côté résultats, en silence.
+
+**Deux causes prouvées** : (1) famine de budget dans
+`passage_resultats` : un seul plafond de 8 appels par passage,
+consommé par les événements sportifs irrésolus en tête de file et
+retentés à chaque passage ; le premier événement PMU arrivait en
+position 205/264, jamais atteint. Le résumé des résultats n'était
+pas journalisé, donc la famine était invisible. (2) clôtures turf
+jamais capturées : les relevés PMU portent le marché complet
+« turf:simple_gagnant » là où `capturer_clotures` cherchait le
+suffixe « simple_gagnant » — clé d'index incompatible.
+
+**Correctifs** : courses PMU traitées en premier avec budget dédié
+(8/passage), résumé des résultats journalisé dans le log du
+lanceur, repli de clé marché pour les clôtures turf. Rattrapage
+vérifié possible : les arrivées PMU des 12 et 13 décembre se
+récupèrent encore (test direct OK), donc aucune donnée perdue —
+les résultats et clôtures S3 se reconstruisent au fil des passages.
+
+**Leçon** : un compteur à zéro sur une stratégie entière doit être
+une alerte, pas un état. Le rapport hebdomadaire lit désormais les
+résultats par stratégie ; un zéro persistant sur S3 y sera visible.
