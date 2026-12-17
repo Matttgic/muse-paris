@@ -1,43 +1,43 @@
 {
- "genere_le": "2026-12-14T07:38:51+00:00",
+ "genere_le": "2026-12-17T15:15:26+00:00",
  "epoque": {
   "debut": "2026-12-12T21:19:45+00:00",
   "empreinte": "42e7e4b853a3"
  },
- "bankroll_paper": 986.85,
- "gains_paper": -13.15,
- "paris_regles": 9,
+ "bankroll_paper": 79.61,
+ "gains_paper": -920.39,
+ "paris_regles": 213,
  "strategies": {
   "S1": {
    "nom": "Value vs Pinnacle",
    "cible_prises": 150,
    "cible_jours": 30,
    "desc": "Cotes FR battant la cote juste Pinnacle (devig Shin) de 3 à 25 %.",
-   "detections": 31630,
-   "prises": 58,
-   "jours_actifs": 3,
-   "clv_n": 29,
-   "clv_moy": 0.0789
+   "detections": 117649,
+   "prises": 78,
+   "jours_actifs": 6,
+   "clv_n": 43,
+   "clv_moy": 0.0887
   },
   "S2": {
    "nom": "Steam moves",
    "cible_prises": 100,
    "cible_jours": 30,
    "desc": "Book FR en retard quand la référence bouge de 4 % ou plus.",
-   "detections": 46017,
-   "prises": 23,
-   "jours_actifs": 1,
-   "clv_n": 13,
-   "clv_moy": -0.0422
+   "detections": 115911,
+   "prises": 40,
+   "jours_actifs": 5,
+   "clv_n": 25,
+   "clv_moy": -0.0298
   },
   "S3": {
    "nom": "Turf PMU",
    "cible_prises": 500,
    "cible_jours": 30,
    "desc": "Modèle maison vs pools PMU, Simple Gagnant à T-2.",
-   "detections": 198,
-   "prises": 25,
-   "jours_actifs": 1,
+   "detections": 2038,
+   "prises": 184,
+   "jours_actifs": 5,
    "clv_n": 0,
    "clv_moy": null
   },
@@ -46,11 +46,11 @@
    "cible_prises": 150,
    "cible_jours": 30,
    "desc": "Favoris courts (1,20–2,20) à EV positive, contre le complément.",
-   "detections": 31630,
-   "prises": 34,
-   "jours_actifs": 2,
-   "clv_n": 14,
-   "clv_moy": 0.099
+   "detections": 117649,
+   "prises": 44,
+   "jours_actifs": 6,
+   "clv_n": 24,
+   "clv_moy": 0.0938
   }
  },
  "serie_clv": [
@@ -103,6 +103,16 @@
    "le": "2026-12-12T23:52:20+00:00",
    "s": "S4",
    "clv": 0.1457
+  },
+  {
+   "le": "2026-12-12T23:52:20+00:00",
+   "s": "S1",
+   "clv": 0.17
+  },
+  {
+   "le": "2026-12-12T23:52:20+00:00",
+   "s": "S4",
+   "clv": 0.17
   },
   {
    "le": "2026-12-12T23:52:20+00:00",
@@ -182,6 +192,16 @@
   {
    "le": "2026-12-13T00:19:58+00:00",
    "s": "S1",
+   "clv": 0.2544
+  },
+  {
+   "le": "2026-12-13T00:19:58+00:00",
+   "s": "S4",
+   "clv": 0.2544
+  },
+  {
+   "le": "2026-12-13T00:19:58+00:00",
+   "s": "S1",
    "clv": 0.1343
   },
   {
@@ -193,6 +213,16 @@
    "le": "2026-12-13T00:31:29+00:00",
    "s": "S1",
    "clv": 0.0908
+  },
+  {
+   "le": "2026-12-13T00:31:29+00:00",
+   "s": "S1",
+   "clv": -0.0559
+  },
+  {
+   "le": "2026-12-13T00:31:29+00:00",
+   "s": "S1",
+   "clv": 0.2021
   },
   {
    "le": "2026-12-13T00:43:25+00:00",
@@ -265,6 +295,16 @@
    "clv": 0.0699
   },
   {
+   "le": "2026-12-13T11:58:08+00:00",
+   "s": "S1",
+   "clv": 0.2039
+  },
+  {
+   "le": "2026-12-13T11:58:08+00:00",
+   "s": "S4",
+   "clv": 0.2039
+  },
+  {
    "le": "2026-12-13T11:54:34+00:00",
    "s": "S2",
    "clv": 0.0717
@@ -293,6 +333,16 @@
    "le": "2026-12-13T14:36:27+00:00",
    "s": "S1",
    "clv": 0.0525
+  },
+  {
+   "le": "2026-12-13T14:37:27+00:00",
+   "s": "S1",
+   "clv": 0.1735
+  },
+  {
+   "le": "2026-12-13T14:37:27+00:00",
+   "s": "S4",
+   "clv": 0.1735
   },
   {
    "le": "2026-12-13T14:35:29+00:00",
@@ -330,159 +380,287 @@
    "clv": 0.0829
   },
   {
+   "le": "2026-12-13T18:55:23+00:00",
+   "s": "S1",
+   "clv": 0.1959
+  },
+  {
+   "le": "2026-12-13T18:55:23+00:00",
+   "s": "S4",
+   "clv": 0.0963
+  },
+  {
+   "le": "2026-12-13T17:33:59+00:00",
+   "s": "S2",
+   "clv": -0.1269
+  },
+  {
    "le": "2026-12-14T00:14:07+00:00",
    "s": "S1",
    "clv": 0.0616
-  }
- ],
- "dernieres_prises": [
-  {
-   "le": "2026-12-14T03:53:55+00:00",
-   "s": "S1",
-   "evenement": "kambi:1028946424",
-   "marche": "1x2:Full Time",
-   "selection": "1",
-   "cote": 6.0,
-   "ev": 0.1298,
-   "mise": 3.2,
-   "resultat": null
   },
   {
    "le": "2026-12-14T02:25:16+00:00",
    "s": "S1",
-   "evenement": "betclic:1301585029246976",
-   "marche": "totaux:Total@3.5",
-   "selection": "Over",
-   "cote": 2.4,
-   "ev": 0.2,
-   "mise": 17.72,
-   "resultat": null
+   "clv": 0.2
   },
   {
-   "le": "2026-12-14T00:14:07+00:00",
+   "le": "2026-12-14T09:15:35+00:00",
+   "s": "S2",
+   "clv": 0.0668
+  },
+  {
+   "le": "2026-12-14T10:15:58+00:00",
+   "s": "S2",
+   "clv": 0.0179
+  },
+  {
+   "le": "2026-12-14T10:15:58+00:00",
+   "s": "S2",
+   "clv": -0.0457
+  },
+  {
+   "le": "2026-12-14T16:37:48+00:00",
    "s": "S1",
-   "evenement": "kambi:1028409980",
-   "marche": "totaux:Total Goals - Regular Time@6.5",
-   "selection": "Over",
-   "cote": 2.5,
-   "ev": 0.0526,
-   "mise": 4.35,
-   "resultat": null
+   "clv": 0.0318
   },
   {
-   "le": "2026-12-13T23:12:43+00:00",
-   "s": "S2",
-   "evenement": "kambi:1028230597",
-   "marche": "1x2:Full Time",
-   "selection": "2",
-   "cote": 3.95,
-   "ev": 0.0001,
-   "mise": 0.01,
-   "resultat": null
-  },
-  {
-   "le": "2026-12-13T20:42:55+00:00",
-   "s": "S2",
-   "evenement": "kambi:1028157178",
-   "marche": "1x2:Full Time",
-   "selection": "1",
-   "cote": 2.9,
-   "ev": 0.0013,
-   "mise": 0.09,
-   "resultat": null
-  },
-  {
-   "le": "2026-12-13T20:42:42+00:00",
-   "s": "S2",
-   "evenement": "unibet:3407518",
-   "marche": "1x2:Full Time",
-   "selection": "1",
-   "cote": 2.5,
-   "ev": 0.0218,
-   "mise": 1.8,
-   "resultat": null
-  },
-  {
-   "le": "2026-12-13T20:45:26+00:00",
+   "le": "2026-12-14T16:37:48+00:00",
    "s": "S4",
-   "evenement": "unibet:3407567",
-   "marche": "1x2:Full Time",
-   "selection": "1",
-   "cote": 2.15,
-   "ev": 0.1526,
-   "mise": 16.46,
-   "resultat": null
+   "clv": 0.0318
   },
   {
-   "le": "2026-12-13T20:45:26+00:00",
+   "le": "2026-12-14T17:03:07+00:00",
+   "s": "S2",
+   "clv": 0.0137
+  },
+  {
+   "le": "2026-12-14T17:32:53+00:00",
    "s": "S1",
-   "evenement": "unibet:3407567",
-   "marche": "1x2:Full Time",
-   "selection": "1",
-   "cote": 2.15,
-   "ev": 0.1526,
-   "mise": 16.46,
-   "resultat": null
+   "clv": 0.0894
   },
   {
-   "le": "2026-12-13T20:20:16+00:00",
+   "le": "2026-12-14T17:50:56+00:00",
+   "s": "S2",
+   "clv": 0.0226
+  },
+  {
+   "le": "2026-12-14T18:10:06+00:00",
+   "s": "S2",
+   "clv": 0.0208
+  },
+  {
+   "le": "2026-12-14T17:02:34+00:00",
+   "s": "S2",
+   "clv": 0.075
+  },
+  {
+   "le": "2026-12-14T19:46:45+00:00",
+   "s": "S1",
+   "clv": 0.1343
+  },
+  {
+   "le": "2026-12-15T03:13:40+00:00",
+   "s": "S2",
+   "clv": -0.475
+  },
+  {
+   "le": "2026-12-15T13:29:39+00:00",
+   "s": "S1",
+   "clv": -0.0204
+  },
+  {
+   "le": "2026-12-15T13:29:39+00:00",
    "s": "S4",
-   "evenement": "unibet:3384243",
-   "marche": "1x2:Full Time",
-   "selection": "1",
-   "cote": 1.29,
-   "ev": 0.116,
-   "mise": 19.85,
+   "clv": -0.0204
+  },
+  {
+   "le": "2026-12-15T16:57:07+00:00",
+   "s": "S1",
+   "clv": -0.089
+  },
+  {
+   "le": "2026-12-15T16:57:07+00:00",
+   "s": "S4",
+   "clv": -0.089
+  },
+  {
+   "le": "2026-12-15T16:53:17+00:00",
+   "s": "S2",
+   "clv": 0.0611
+  },
+  {
+   "le": "2026-12-15T17:27:11+00:00",
+   "s": "S4",
+   "clv": 0.0154
+  },
+  {
+   "le": "2026-12-15T14:39:24+00:00",
+   "s": "S2",
+   "clv": 0.092
+  },
+  {
+   "le": "2026-12-15T22:21:45+00:00",
+   "s": "S1",
+   "clv": 0.0347
+  },
+  {
+   "le": "2026-12-16T00:37:54+00:00",
+   "s": "S4",
+   "clv": 0.0298
+  },
+  {
+   "le": "2026-12-16T08:22:07+00:00",
+   "s": "S2",
+   "clv": 0.0813
+  }
+ ],
+ "dernieres_prises": [
+  {
+   "le": "2026-12-17T15:14:55+00:00",
+   "s": "S3",
+   "evenement": "pmu:17122026-R1C5",
+   "marche": "turf:simple_gagnant",
+   "selection": "cheval:11",
+   "cote": 55.0,
+   "ev": 0.3463,
+   "mise": 10.0,
    "resultat": null
   },
   {
-   "le": "2026-12-13T20:20:16+00:00",
-   "s": "S1",
-   "evenement": "unibet:3384243",
-   "marche": "1x2:Full Time",
-   "selection": "1",
-   "cote": 1.29,
-   "ev": 0.116,
-   "mise": 19.85,
+   "le": "2026-12-17T15:14:55+00:00",
+   "s": "S3",
+   "evenement": "pmu:17122026-R1C5",
+   "marche": "turf:simple_gagnant",
+   "selection": "cheval:8",
+   "cote": 2.7,
+   "ev": 0.2224,
+   "mise": 10.0,
    "resultat": null
+  },
+  {
+   "le": "2026-12-17T15:14:55+00:00",
+   "s": "S3",
+   "evenement": "pmu:17122026-R1C5",
+   "marche": "turf:simple_gagnant",
+   "selection": "cheval:3",
+   "cote": 14.0,
+   "ev": 0.3883,
+   "mise": 10.0,
+   "resultat": null
+  },
+  {
+   "le": "2026-12-17T15:00:42+00:00",
+   "s": "S3",
+   "evenement": "pmu:17122026-R3C9",
+   "marche": "turf:simple_gagnant",
+   "selection": "cheval:11",
+   "cote": 15.0,
+   "ev": 0.6806,
+   "mise": 10.0,
+   "resultat": null
+  },
+  {
+   "le": "2026-12-17T15:00:42+00:00",
+   "s": "S3",
+   "evenement": "pmu:17122026-R3C9",
+   "marche": "turf:simple_gagnant",
+   "selection": "cheval:9",
+   "cote": 12.0,
+   "ev": 0.71,
+   "mise": 10.0,
+   "resultat": null
+  },
+  {
+   "le": "2026-12-17T15:00:42+00:00",
+   "s": "S3",
+   "evenement": "pmu:17122026-R3C9",
+   "marche": "turf:simple_gagnant",
+   "selection": "cheval:5",
+   "cote": 5.8,
+   "ev": 0.466,
+   "mise": 10.0,
+   "resultat": null
+  },
+  {
+   "le": "2026-12-17T14:01:46+00:00",
+   "s": "S3",
+   "evenement": "pmu:17122026-R1C3",
+   "marche": "turf:simple_gagnant",
+   "selection": "cheval:7",
+   "cote": 15.0,
+   "ev": 0.5569,
+   "mise": 10.0,
+   "resultat": "perdu"
+  },
+  {
+   "le": "2026-12-17T14:01:46+00:00",
+   "s": "S3",
+   "evenement": "pmu:17122026-R1C3",
+   "marche": "turf:simple_gagnant",
+   "selection": "cheval:2",
+   "cote": 16.0,
+   "ev": 0.6774,
+   "mise": 10.0,
+   "resultat": "perdu"
+  },
+  {
+   "le": "2026-12-17T14:01:46+00:00",
+   "s": "S3",
+   "evenement": "pmu:17122026-R1C3",
+   "marche": "turf:simple_gagnant",
+   "selection": "cheval:1",
+   "cote": 7.9,
+   "ev": 0.4322,
+   "mise": 10.0,
+   "resultat": "perdu"
+  },
+  {
+   "le": "2026-12-17T13:46:25+00:00",
+   "s": "S3",
+   "evenement": "pmu:17122026-R3C7",
+   "marche": "turf:simple_gagnant",
+   "selection": "cheval:12",
+   "cote": 23.0,
+   "ev": 0.1959,
+   "mise": 10.0,
+   "resultat": "perdu"
   }
  ],
  "sante": {
   "kambi": {
    "echecs": 0,
-   "volume": 1615
+   "volume": 2190
   },
   "winamax": {
    "echecs": 0,
-   "volume": 1085
+   "volume": 1419
   },
   "betclic": {
    "echecs": 0,
-   "volume": 120
+   "volume": 279
   },
   "unibet": {
-   "echecs": 6,
-   "volume": 395
+   "echecs": 0,
+   "volume": 1357
   },
   "pinnacle": {
    "echecs": 0,
-   "volume": 11243
+   "volume": 15277
   },
   "polymarket": {
    "echecs": 0,
-   "volume": 15200
+   "volume": 11934
   },
   "pmu": {
    "echecs": 0,
-   "volume": 50
+   "volume": 128
   }
  },
  "dernier_passage": {
-  "debut": "2026-12-14T03:47:18+00:00",
-  "duree_s": 526.1,
-  "couverture": 0.634,
-  "erreurs": [
-   "unibet"
-  ]
+  "debut": "2026-12-17T14:48:43+00:00",
+  "duree_s": 912.2,
+  "couverture": 0.734,
+  "erreurs": []
  }
 }
