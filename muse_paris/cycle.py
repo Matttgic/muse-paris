@@ -834,6 +834,14 @@ def _collecter_books(ouvrir, resume: dict, archive: Path,
             resume["erreurs"][nom] = str(resultat)
         else:
             _enregistrer(nom, resultat)
+    # §C35 : échecs partiels Unibet (pages événements en défi
+    # DataDome avalées par l'adaptateur) — sans ce bilan, la santé
+    # affichait 0 échec pendant que la moitié du catalogue manquait.
+    if "unibet" in resultats and not isinstance(resultats["unibet"], CollecteError):
+        from .collecte import unibet as _unibet
+        bilan = _unibet.dernier_bilan()
+        if bilan["evenements_echec"]:
+            resume.setdefault("echecs_partiels", {})["unibet"] = bilan
     return books
 
 

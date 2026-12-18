@@ -51,7 +51,7 @@ from .http import get_texte, USER_AGENT, CollecteError, get_json
 BASE = "https://www.unibet.fr"
 URL_LIVE = f"{BASE}/services-api/sportsbookdata/current/events/live/topmarket"
 DELAI_MIN_S = 20.0          # cadence de cycle conseillée
-DELAI_ENTRE_PAGES_S = 3.5   # entre deux pages événements d'une collecte
+DELAI_ENTRE_PAGES_S = 5.0   # entre deux pages événements d'une collecte (§C35 : 3,5 → 5,0, DataDome)
 TIMEOUT_S = 25
 
 # Chemins de ligues (slugs du front, vérifiés en réel le 2026-12-12 :
@@ -288,10 +288,83 @@ def _get_html(url: str, ouvrir=None, horloge=time.monotonic, pause=time.sleep) -
         _dernier_appel[hote] = horloge()
 
 
-def collecter_evenement(chemin: str, ouvrir=None) -> list[Releve]:
-    """Tous les marchés pré-match d'un événement (page SSR)."""
+def _est_defi_datadome(html: str) -> bool:
+    """§C35 : page de défi DataDome (anti-bot) plutôt que page SSR.
+
+    Signature observée le 2026-12-15 : HTML ~140 Ko avec marqueurs
+    datadome/captcha et aucun JSON SSR extractible. Ce n'est ni un
+    403 ni un changement de format : c'est un ralentissement
+    anti-bot intermittent — on le nomme pour pouvoir le compter,
+    et on ne contourne rien.
+    """
+    bas = html.lower()
+    return "datadome" in bas and extraire_json_ssr(html) is None
+
+
+# §C35 : bilan des échecs partiels de la dernière collecte. Avant,
+# collecter_ligue/collecter avalaient les échecs par événement tant
+# que le total n'était pas vide : la santé affichait 0 échec pendant
+# que la moitié des pages événements tombait sur DataDome.
+_VERROU_BILAN = _threading.Lock()
+_BILAN: dict = {"evenements_tentes": 0, "evenements_echec": 0, "motifs": {}}
+
+
+def _bilan_tenter() -> None:
+    with _VERROU_BILAN:
+        _BILAN["evenements_tentes"] += 1
+
+
+def _bilan_echec(motif: str) -> None:
+    with _VERROU_BILAN:
+        _BILAN["evenements_echec"] += 1
+        _BILAN["motifs"][motif] = _BILAN["motifs"].get(motif, 0) + 1
+
+
+def dernier_bilan() -> dict:
+    """Bilan des échecs partiels Unibet de la dernière collecte."""
+    with _VERROU_BILAN:
+        return {"evenements_tentes": _BILAN["evenements_tentes"],
+                "evenements_echec": _BILAN["evenements_echec"],
+                "motifs": dict(_BILAN["motifs"])}
+
+
+def _motif_echec(e: CollecteError) -> str:
+    texte = str(e)
+    if "DataDome" in texte:
+        return "datadome"
+    if "aucun relevé parsé" in texte:
+        return "page_sans_releves"
+    return "autre"
+
+
+MAX_REPRISES_DATADOME = 8   # §C35 : au-delà, le site bride — inutile d'insister
+
+
+def _reprise_datadome_autorisee() -> bool:
+    with _VERROU_BILAN:
+        return _BILAN["motifs"].get("datadome", 0) < MAX_REPRISES_DATADOME
+
+
+def collecter_evenement(chemin: str, ouvrir=None,
+                        pause=time.sleep) -> list[Releve]:
+    """Tous les marchés pré-match d'un événement (page SSR).
+
+    §C35 : une page de défi DataDome donne droit à une seule reprise
+    polie après 15 s, plafonnée à MAX_REPRISES_DATADOME par collecte
+    (mesuré le 2026-12-15 : sans plafond, les reprises de 30 s
+    faisaient dépasser 600 s à la collecte). Si le défi persiste,
+    l'échec est nommé « DataDome » (compté, jamais contourné).
+    """
     url = chemin if chemin.startswith("http") else BASE + chemin
-    releves = parser_page_evenement(_get_html(url, ouvrir=ouvrir))
+    html = _get_html(url, ouvrir=ouvrir)
+    if _est_defi_datadome(html):
+        if _reprise_datadome_autorisee():
+            pause(15.0)
+            html = _get_html(url, ouvrir=ouvrir)
+        if _est_defi_datadome(html):
+            raise CollecteError(
+                f"Unibet : défi DataDome persistant sur {chemin}")
+    releves = parser_page_evenement(html)
     if not releves:
         raise CollecteError(f"Unibet : aucun relevé parsé sur {chemin} "
                             "(page sans EventsDetail ou format changé)")
@@ -311,9 +384,11 @@ def collecter_ligue(chemin_ligue: str = LIGUES_DEFAUT["ligue1"],
     out: list[Releve] = []
     premiere_erreur: CollecteError | None = None
     for chemin in chemins[:max_evenements]:
+        _bilan_tenter()
         try:
             out.extend(collecter_evenement(chemin, ouvrir=ouvrir))
         except CollecteError as e:
+            _bilan_echec(_motif_echec(e))
             premiere_erreur = premiere_erreur or e
     if not out and premiere_erreur is not None:
         raise premiere_erreur
@@ -339,16 +414,24 @@ def collecter(ligues=None, max_evenements: int = 5, ouvrir=None) -> list[Releve]
     rester sous l'intervalle de 15 min du lanceur.
     """
     ligues = list(LIGUES_DEFAUT.values()) if ligues is None else list(ligues)
+    with _VERROU_BILAN:
+        _BILAN.update({"evenements_tentes": 0, "evenements_echec": 0,
+                       "motifs": {}})
     out: list[Releve] = []
     premiere_erreur: CollecteError | None = None
 
     def _une(chemin):
         return collecter_ligue(chemin, max_evenements=max_evenements, ouvrir=ouvrir)
 
-    # §C30 : ligues en parallèle (3 fils) — séquentiel, Unibet coûtait
+    # §C30 : ligues en parallèle — séquentiel, Unibet coûtait
     # ~353 s par passage (mesuré 2026-12-13), le premier poste books.
-    # Les délais polis internes à chaque ligue sont inchangés ; le
-    # parallélisme reste borné pour ne pas marteler le site.
+    # §C35 : délai inter-pages 3,5 → 5,0 s (le verrou par hôte
+    # sérialise le débit quel que soit le nombre de fils : c'est lui
+    # le limiteur, les fils ne font que recouvrir les latences).
+    # DataDome servait des pages de défi sur ~la moitié des pages
+    # événements (2026-12-15), signature d'un ralentissement
+    # anti-bot sensible au débit. On baisse la pression, on ne
+    # contourne rien.
     from concurrent.futures import ThreadPoolExecutor
     with ThreadPoolExecutor(max_workers=3) as ex:
         resultats = list(ex.map(lambda c: _essayer(_une, c), ligues))

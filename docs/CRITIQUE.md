@@ -917,3 +917,43 @@ illiquide sans mouvement) serait exclu à tort ; le coût est une
 perte de n, pas un biais — le sens conservateur. Les clôtures
 d'avant §C34 sans âge rétro-rempli (archive purgée) restent
 tolérées : le rétro-remplissage couvre tout l'historique actuel.
+
+## §C35 — Unibet à moitié aveugle sans le dire (2026-12-15)
+
+**Le défaut.** Le 2026-12-15 au matin, Unibet ne fournissait plus
+que ~50 % de ses relevés (557 contre 1 166) avec 0 échec affiché.
+Première hypothèse (rareté des fixtures un mardi) réfutée par la
+sonde des pages événements : DataDome servait des pages de défi
+anti-bot sur environ la moitié des pages événements, et
+`collecter_ligue`/`collecter` avalaient ces échecs tant que le
+total n'était pas vide. La santé ne voyait rien : ni échec franc,
+ni chute sous le seuil de 20 % de la médiane.
+
+**Le correctif.** (1) Le défi DataDome est détecté et nommé
+(marqueurs datadome + aucun JSON SSR), avec une seule reprise
+polie après 15 s, plafonnée à 8 par collecte (sans plafond, les
+reprises faisaient dépasser 600 s à la collecte — mesuré) — aucun contournement. (2) Bilan des échecs
+partiels par collecte (événements tentés/échoués, motifs),
+journalisé dans la ligne de passage et dans sante.json, avec
+alerte si ≥30 % des événements échouent (≥5 tentés) : le ratio
+distingue une dégradation d'une rareté de fixtures. (3) Pression
+réduite : délai inter-pages 3,5 → 5,0 s (le verrou par hôte
+sérialise le débit, les fils ne font que recouvrir les latences).
+
+**Mesures du correctif (2026-12-15).** Collecte réelle sur copie :
+351 s, 19 événements, bilan 20/39 en échec (19 DataDome). Les
+reprises récupèrent peu : le défi est persistant par session/IP
+(un pot de cookies de transport n'y change rien — testé, aucun
+cookie émis). Notre IP est probablement marquée après les sondes
+du jour ; le taux peut refluer si la pression baisse. Si le bilan
+reste >30 % plusieurs jours, l'étape suivante est un espacement
+à 8 s ou un périmètre réduit — jamais un contournement. Impact
+mesures : les détections Unibet manquantes sont absentes, pas
+fausses ; S1/S4 accumulent plus lentement (879 détections au
+passage de 10:42 UTC malgré tout).
+
+**Ce qui pourrait rendre ce correctif faux.** La signature
+DataDome repose sur deux marqueurs textuels : un changement de
+page de défi la rendrait aveugle (le bilan compterait alors des
+« page_sans_releves », toujours visible). Le coût : Unibet plus
+lent par passage (351 s mesurés, budget source 600 s), borné.

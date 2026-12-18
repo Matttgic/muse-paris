@@ -235,6 +235,23 @@ def maj_sante(resume: dict, chemin: Path = SANTE) -> dict:
                 # nuit) : ni alerte de volume, ni 0 dans l'historique
                 # (il fausserait la médiane et masquerait une vraie chute).
                 continue
+            # §C35 : échecs partiels (ex. pages Unibet en défi
+            # DataDome avalées par l'adaptateur) — une source peut
+            # réussir « en surface » en perdant la moitié de ses
+            # événements. Le ratio distingue une vraie dégradation
+            # d'une simple rareté de fixtures (volume bas sans échec).
+            bilan = (resume.get("echecs_partiels") or {}).get(source)
+            if bilan:
+                etat["echecs_partiels"] = bilan
+                tentes = bilan.get("evenements_tentes") or 0
+                echecs = bilan.get("evenements_echec") or 0
+                if tentes >= 5 and echecs / tentes >= 0.3:
+                    alertes.append(
+                        f"source {source} : {echecs}/{tentes} événements "
+                        f"en échec partiel ({bilan.get('motifs')}) — "
+                        "collecte dégradée malgré 0 échec franc")
+            else:
+                etat.pop("echecs_partiels", None)
             volume = releves[source]
             med = _mediane(etat["volumes_recents"][-10:])
             if med and med >= 50 and volume < 0.2 * med:
@@ -346,7 +363,11 @@ def boucle(intervalle_min: float = INTERVALLE_DEFAUT_MIN,
                            # §C31 : le résumé des résultats (appels,
                            # rattachements) — sans lui, une famine de
                            # budget comme celle de S3 reste invisible.
-                           "resultats")})
+                           "resultats",
+                           # §C35 : échecs partiels par source (pages
+                           # Unibet en défi DataDome) — sans eux, une
+                           # source à moitié aveugle affiche 0 échec.
+                           "echecs_partiels")})
             sante = maj_sante(resume, chemin_sante)
             ligne["echecs_consecutifs"] = {
                 s: sante["sante"].get(s, {}).get("echecs_consecutifs", 0)
